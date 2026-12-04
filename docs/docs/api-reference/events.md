@@ -41,7 +41,7 @@ Sources: `internal/adapters/kafka/cloudevents/cloudevents.go`, `internal/adapter
 
 ### Field notes
 
-- `nodeType` is one of `FULFILLMENT_CENTER`, `INBOUND_CROSS_DOCK`, `RETURNS_CENTER`, `SORTATION_CENTER`, `DELIVERY_STATION`, `AIR_HUB`; `subtype` one of `SORTABLE`, `NON_SORTABLE`, `XL`, `SOFT_LINES`, `SUB_SAME_DAY`, `FRESH`, `MICRO`; `operator` `NETWORK` or `VENDOR`; `mode` `GROUND` or `AIR`; `declaredBy` `VENDOR` or `NETWORK_OPS`; `throughputCap.timeUnit` `HOUR` or `DAY`, `unit` always `ORDER`.
+- `nodeType` is one of `FULFILLMENT_CENTER`, `INBOUND_CROSS_DOCK`, `RETURNS_CENTER`, `SORTATION_CENTER`, `DELIVERY_STATION`, `AIR_HUB`; `subtype` one of `SORTABLE`, `NON_SORTABLE`, `XL`, `SOFT_LINES`, `SUB_SAME_DAY`, `FRESH`, `MICRO`, `RESERVE`; `operator` `NETWORK` or `VENDOR`; `mode` `GROUND` or `AIR`; `declaredBy` `VENDOR` or `NETWORK_OPS`; `throughputCap.timeUnit` `HOUR` or `DAY`, `unit` always `ORDER`.
 - **Capabilities are not on the wire.** Derive them from `nodeType` (policy `DefaultCapabilitiesByType`).
 - `profileRevision` strictly increases per node and `assignmentVersion` strictly increases per prefix: consumers keep the highest.
 - In `operatingHoursByDay` a weekday that is missing is closed; `holidays` are ISO dates closed all day; a cutoff without `days` applies to every operating day; `sortDwellMinutes` is present only for sortation centres and air hubs.

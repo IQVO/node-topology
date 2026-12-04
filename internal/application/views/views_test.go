@@ -329,3 +329,28 @@ func TestProfileFromWithoutInboundOmitsIt(t *testing.T) {
 	}
 	forbidKeys(t, wire(t, v), "inbound")
 }
+
+func TestProfileFromFastAssortmentVolume(t *testing.T) {
+	d := repocontract.Declaration(1)
+	volume := 4200
+	d.FastAssortmentVolumeDm3 = &volume
+	p, err := node.NewOperationalProfile(d, repocontract.Now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	v := views.ProfileFrom(p)
+	if v.FastAssortmentVolumeDm3 == nil || *v.FastAssortmentVolumeDm3 != 4200 {
+		t.Fatalf("view = %+v", v.FastAssortmentVolumeDm3)
+	}
+	requireKeys(t, wire(t, v), "fastAssortmentVolumeDm3")
+	*v.FastAssortmentVolumeDm3 = 1 // the view does not alias the stored profile
+	if *p.FastAssortmentVolumeDm3 != 4200 {
+		t.Fatal("the view aliased the stored profile")
+	}
+	// legacy unchanged: absent stays out of the document
+	legacy, err := node.NewOperationalProfile(repocontract.Declaration(1), repocontract.Now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	forbidKeys(t, wire(t, views.ProfileFrom(legacy)), "fastAssortmentVolumeDm3")
+}

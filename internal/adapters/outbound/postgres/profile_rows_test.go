@@ -55,7 +55,7 @@ func rowFor(d node.ProfileDeclaration, at time.Time) (*profileRow, error) {
 	return &profileRow{
 		Revision: &rev, Timezone: &tz, OperatingHours: hours, Holidays: holidays, HandlingTime: &handling,
 		Cutoffs: cutoffs, ThroughputValue: &value, ThroughputUnitOf: (*string)(&unitOf), ThroughputUnit: &unit,
-		SortDwell: d.SortDwellMinutes, Inbound: inbound, MonthlyVolumeDm3: monthly, DeclaredBy: &by, DeclaredAt: &declaredAt,
+		SortDwell: d.SortDwellMinutes, Inbound: inbound, MonthlyVolumeDm3: monthly, FastAssortmentVolumeDm3: d.FastAssortmentVolumeDm3, DeclaredBy: &by, DeclaredAt: &declaredAt,
 	}, nil
 }
 
@@ -132,8 +132,8 @@ func TestProfileRowRejectsCorruptRows(t *testing.T) {
 
 func TestProfileRowDestMatchesColumns(t *testing.T) {
 	row := &profileRow{}
-	if got := len(row.dest()); got != 14 {
-		t.Fatalf("dest() has %d targets, want 14 (one per column of profileColumns)", got)
+	if got := len(row.dest()); got != 15 {
+		t.Fatalf("dest() has %d targets, want 15 (one per column of profileColumns)", got)
 	}
 }
 
@@ -307,5 +307,25 @@ func TestProfileRowInboundRoundTrip(t *testing.T) {
 				t.Fatalf("inbound = %+v, want %+v", got.Inbound, tc.in)
 			}
 		})
+	}
+}
+
+func TestProfileRowFastAssortmentRoundTrip(t *testing.T) {
+	at := time.Date(2026, 10, 23, 12, 0, 0, 0, time.UTC)
+	vol := 4200
+	for name, v := range map[string]*int{"declared": &vol, "absent": nil} {
+		d := rowDeclaration(1)
+		d.FastAssortmentVolumeDm3 = v
+		row, err := rowFor(d, at)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, ok, err := row.profile()
+		if err != nil || !ok {
+			t.Fatalf("%s: profile() = %v, %v", name, ok, err)
+		}
+		if (v == nil) != (got.FastAssortmentVolumeDm3 == nil) || (v != nil && *got.FastAssortmentVolumeDm3 != *v) {
+			t.Fatalf("%s: got %v, want %v", name, got.FastAssortmentVolumeDm3, v)
+		}
 	}
 }

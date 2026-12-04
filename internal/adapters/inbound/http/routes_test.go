@@ -347,3 +347,61 @@ func TestLaneEmissionDeclarationRoutesEndToEnd(t *testing.T) {
 		t.Fatalf("zero is a legal declaration: %d %s", zero.status, zero.raw)
 	}
 }
+
+func TestOperationalProfileFastAssortmentVolume(t *testing.T) {
+	w := newWorld(t)
+	const path = "/operational-profile"
+	r := w.a.keyed(http.MethodPut, "/nodes/"+w.origin+path, revision2(profileWith(`,"fastAssortmentVolumeDm3":4200`)))
+	if r.status != http.StatusOK {
+		t.Fatalf("declare with the field: %d %s", r.status, r.raw)
+	}
+	if got := r.decoded.(map[string]any)["operationalProfile"].(map[string]any)["fastAssortmentVolumeDm3"]; got != float64(4200) {
+		t.Fatalf("echoed as %v: %s", got, r.raw)
+	}
+	for name, v := range map[string]string{"zero": "0", "negative": "-3", "over the ceiling": "2147483648"} {
+		r = w.a.keyed(http.MethodPut, "/nodes/"+w.origin+path,
+			strings.Replace(profileWith(`,"fastAssortmentVolumeDm3":`+v), `"profileRevision":1`, `"profileRevision":3`, 1))
+		if r.status != http.StatusUnprocessableEntity || r.slug() != "validation-failed" {
+			t.Fatalf("%s = %d %s", name, r.status, r.raw)
+		}
+	}
+	// legacy unchanged: a later revision without the field omits it, never null
+	r = w.a.keyed(http.MethodPut, "/nodes/"+w.origin+path, strings.Replace(profileWith(""), `"profileRevision":1`, `"profileRevision":4`, 1))
+	if r.status != http.StatusOK {
+		t.Fatalf("declare without the field: %d %s", r.status, r.raw)
+	}
+	if _, present := r.decoded.(map[string]any)["operationalProfile"].(map[string]any)["fastAssortmentVolumeDm3"]; present {
+		t.Fatalf("the field must be omitted when absent: %s", r.raw)
+	}
+}
+
+func TestOpenReserveToForwardLane(t *testing.T) {
+	w := newWorld(t)
+	fc := func(subtype, code string) string {
+		reg := w.a.keyed(http.MethodPost, "/nodes", registerBody("FULFILLMENT_CENTER", "VENDOR",
+			`,"subtype":"`+subtype+`","vendorRef":{"vendorId":"vendor-1","vendorNodeCode":"`+code+`"}`))
+		if reg.status != http.StatusCreated {
+			t.Fatalf("register %s: %d %s", subtype, reg.status, reg.raw)
+		}
+		id := reg.field("nodeId")
+		if r := w.a.keyed(http.MethodPut, "/nodes/"+id+"/operational-profile", profileWith("")); r.status != http.StatusOK {
+			t.Fatalf("profile: %d %s", r.status, r.raw)
+		}
+		if r := w.a.keyed(http.MethodPost, "/nodes/"+id+"/activations", ""); r.status != http.StatusOK {
+			t.Fatalf("activate: %d %s", r.status, r.raw)
+		}
+		return id
+	}
+	reserve, forward, second, fwd2 := fc("RESERVE", "res-1"), fc("SORTABLE", "fwd-1"), fc("RESERVE", "res-2"), fc("XL", "fwd-2")
+	open := func(from, to string) reply {
+		return w.a.keyed(http.MethodPost, "/lanes", `{"originNodeId":"`+from+`","destinationNodeId":"`+to+`","mode":"GROUND","nominalTransitMinutes":240}`)
+	}
+	if r := open(reserve, forward); r.status != http.StatusCreated {
+		t.Fatalf("reserve to forward = %d %s", r.status, r.raw)
+	}
+	for _, c := range [][2]string{{forward, reserve}, {reserve, second}, {forward, fwd2}} {
+		if r := open(c[0], c[1]); r.status != http.StatusUnprocessableEntity || r.slug() != "lane-type-pair-not-allowed" {
+			t.Fatalf("%v = %d %s", c, r.status, r.raw)
+		}
+	}
+}

@@ -38,7 +38,7 @@ are not aggregates of their own.
 
 | Term | Definition | Code identifier | Not to be confused with |
 | --- | --- | --- | --- |
-| **Node Subtype** | A refinement of `FULFILLMENT_CENTER`: `SORTABLE`, `NON_SORTABLE`, `XL`, `SOFT_LINES`, `SUB_SAME_DAY`, `FRESH`, `MICRO` (`ErrSubtypeNotAllowed` for any other type). | `node.Subtype` | Node Type. |
+| **Node Subtype** | A refinement of `FULFILLMENT_CENTER`: `SORTABLE`, `NON_SORTABLE`, `XL`, `SOFT_LINES`, `SUB_SAME_DAY`, `FRESH`, `MICRO`, `RESERVE` (ADR 0022; may open a lane to a non-reserve fulfilment centre) (`ErrSubtypeNotAllowed` for any other type). | `node.Subtype` | Node Type. |
 | **Node Capabilities** | `Outbound`, `Inbound`, `Returns`, `Sort`, `LastMile`, `Air`, derived from the node type (policy `DefaultCapabilitiesByType`) and never set by a caller. | `node.Capabilities`, `node.Type.Capabilities()` | A vendor's claimed availability (`offer-availability`). |
 | **Node Status** | `PROPOSED`, `ACTIVE`, `SUSPENDED`, `RETIRED`. | `node.Status` | The lane status `OPEN` / `CLOSED` (`lane.Status`). |
 | **Parcel node** | A `SORTATION_CENTER`, `DELIVERY_STATION` or `AIR_HUB`; always operator `NETWORK`. | `node.Type` values | A vendor node. |
