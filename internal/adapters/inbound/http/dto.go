@@ -93,16 +93,17 @@ func (b *inboundBody) limits() *node.InboundLimits {
 }
 
 type profileBody struct {
-	ProfileRevision     int                     `json:"profileRevision"`
-	Timezone            string                  `json:"timezone"`
-	OperatingHoursByDay map[string]dayHoursBody `json:"operatingHoursByDay"`
-	Holidays            []string                `json:"holidays"`
-	HandlingTimeMinutes int                     `json:"handlingTimeMinutes"`
-	Cutoffs             []cutoffBody            `json:"cutoffs"`
-	ThroughputCap       throughputBody          `json:"throughputCap"`
-	SortDwellMinutes    *int                    `json:"sortDwellMinutes"`
-	Inbound             *inboundBody            `json:"inbound"`
-	DeclaredBy          string                  `json:"declaredBy"`
+	ProfileRevision         int                     `json:"profileRevision"`
+	Timezone                string                  `json:"timezone"`
+	OperatingHoursByDay     map[string]dayHoursBody `json:"operatingHoursByDay"`
+	Holidays                []string                `json:"holidays"`
+	HandlingTimeMinutes     int                     `json:"handlingTimeMinutes"`
+	Cutoffs                 []cutoffBody            `json:"cutoffs"`
+	ThroughputCap           throughputBody          `json:"throughputCap"`
+	SortDwellMinutes        *int                    `json:"sortDwellMinutes"`
+	Inbound                 *inboundBody            `json:"inbound"`
+	FastAssortmentVolumeDm3 *int                    `json:"fastAssortmentVolumeDm3"`
+	DeclaredBy              string                  `json:"declaredBy"`
 }
 
 func (b profileBody) declaration() node.ProfileDeclaration {
@@ -121,7 +122,7 @@ func (b profileBody) declaration() node.ProfileDeclaration {
 		Revision: b.ProfileRevision, Timezone: b.Timezone, OperatingHours: hours, Holidays: b.Holidays,
 		HandlingTimeMinutes: b.HandlingTimeMinutes, Cutoffs: cutoffs,
 		ThroughputCap:    node.ThroughputCap{Value: b.ThroughputCap.Value, TimeUnit: node.TimeUnit(b.ThroughputCap.TimeUnit), Unit: b.ThroughputCap.Unit},
-		SortDwellMinutes: b.SortDwellMinutes, Inbound: b.Inbound.limits(), DeclaredBy: node.DeclaredBy(b.DeclaredBy),
+		SortDwellMinutes: b.SortDwellMinutes, Inbound: b.Inbound.limits(), FastAssortmentVolumeDm3: b.FastAssortmentVolumeDm3, DeclaredBy: node.DeclaredBy(b.DeclaredBy),
 	}
 }
 

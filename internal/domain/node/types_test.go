@@ -16,7 +16,7 @@ type typeRow struct {
 func modelRows() []typeRow {
 	return []typeRow{
 		{FulfillmentCenter, []Operator{OperatorVendor}, Capabilities{Outbound: true, Inbound: true},
-			[]Subtype{SubtypeSortable, SubtypeNonSortable, SubtypeXL, SubtypeSoftLines, SubtypeSubSameDay, SubtypeFresh, SubtypeMicro}},
+			[]Subtype{SubtypeSortable, SubtypeNonSortable, SubtypeXL, SubtypeSoftLines, SubtypeSubSameDay, SubtypeFresh, SubtypeMicro, SubtypeReserve}},
 		{InboundCrossDock, []Operator{OperatorVendor}, Capabilities{Inbound: true}, nil},
 		{ReturnsCenter, []Operator{OperatorVendor}, Capabilities{Returns: true}, nil},
 		{SortationCenter, []Operator{OperatorNetwork}, Capabilities{Sort: true}, nil},
@@ -85,7 +85,7 @@ func TestOperatorAndSubtypeMatrix(t *testing.T) {
 				t.Errorf("%s.AllowsOperator(%s) = %v, want %v", row.typ, o, got, want)
 			}
 		}
-		for _, s := range []Subtype{SubtypeSortable, SubtypeNonSortable, SubtypeXL, SubtypeSoftLines, SubtypeSubSameDay, SubtypeFresh, SubtypeMicro} {
+		for _, s := range []Subtype{SubtypeSortable, SubtypeNonSortable, SubtypeXL, SubtypeSoftLines, SubtypeSubSameDay, SubtypeFresh, SubtypeMicro, SubtypeReserve} {
 			want := row.typ == FulfillmentCenter
 			if got := row.typ.AllowsSubtype(s); got != want {
 				t.Errorf("%s.AllowsSubtype(%s) = %v, want %v", row.typ, s, got, want)

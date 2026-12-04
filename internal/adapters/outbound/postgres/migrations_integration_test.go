@@ -24,8 +24,8 @@ var allTables = []string{
 }
 
 // latestMigration is the highest migration number; every ceiling below
-// follows it (currently 0009, the inbound monthly volume).
-const latestMigration = 9
+// follows it (currently 0010, the fast assortment volume).
+const latestMigration = 10
 
 // coreTables are the tables of migration 0001; 0002 adds the other two, 0003
 // and 0009 add columns to node_profile_revisions only, and 0005, 0006 and 0008
@@ -211,10 +211,10 @@ func TestMigration0006AddsAndDropsOnlyTheServiceAreaColumns(t *testing.T) {
 	if mode, options := serviceAreaModeColumns(t, pool); !mode || !options {
 		t.Fatal("the delivery-mode columns of migration 0006 are missing")
 	}
-	if err := m.Steps(-4); err != nil { // down through 0009, 0008 and 0007, then 0006 itself
+	if err := m.Steps(-5); err != nil { // down through 0010 and 0009, 0008 and 0007, then 0006 itself
 		t.Fatalf("step down: %v", err)
 	}
-	wantVersion(t, m, latestMigration-4)
+	wantVersion(t, m, latestMigration-5)
 	if mode, options := serviceAreaModeColumns(t, pool); mode || options {
 		t.Fatal("the down migration left a delivery-mode column behind")
 	}
@@ -244,10 +244,10 @@ func TestMigration0007AddsAndDropsOnlyTheServingStationColumn(t *testing.T) {
 	if !pickupPointColumn(t, pool) {
 		t.Fatal("the serving-station column of migration 0007 is missing")
 	}
-	if err := m.Steps(-3); err != nil { // down through 0009 and 0008 first, then 0007 itself
+	if err := m.Steps(-4); err != nil { // down through 0010 and 0009 and 0008 first, then 0007 itself
 		t.Fatalf("step down: %v", err)
 	}
-	wantVersion(t, m, latestMigration-3)
+	wantVersion(t, m, latestMigration-4)
 	if pickupPointColumn(t, pool) {
 		t.Fatal("the down migration left the serving-station column behind")
 	}
@@ -278,10 +278,10 @@ func TestMigration0008AddsAndDropsOnlyTheLaneEmissionColumn(t *testing.T) {
 	if !laneEmissionColumn(t, pool) {
 		t.Fatal("the emission column of migration 0008 is missing")
 	}
-	if err := m.Steps(-2); err != nil { // down through 0009 first, then 0008 itself
+	if err := m.Steps(-3); err != nil { // down through 0010 and 0009 first, then 0008 itself
 		t.Fatalf("step down: %v", err)
 	}
-	wantVersion(t, m, latestMigration-2)
+	wantVersion(t, m, latestMigration-3)
 	if laneEmissionColumn(t, pool) {
 		t.Fatal("the down migration left the emission column behind")
 	}
@@ -315,10 +315,10 @@ func TestMigration0009AddsAndDropsOnlyTheMonthlyVolumeColumn(t *testing.T) {
 	if present, nullable := monthlyVolumeColumn(t, pool); !present || !nullable {
 		t.Fatal("the nullable monthly volume column of migration 0009 is missing")
 	}
-	if err := m.Steps(-1); err != nil {
+	if err := m.Steps(-2); err != nil {
 		t.Fatalf("step down: %v", err)
 	}
-	wantVersion(t, m, latestMigration-1)
+	wantVersion(t, m, latestMigration-2)
 	if present, _ := monthlyVolumeColumn(t, pool); present {
 		t.Fatal("the down migration left the monthly volume column behind")
 	}
@@ -339,5 +339,43 @@ func TestRunMigrationsReportsAnUnreachableDatabase(t *testing.T) {
 	err := postgres.RunMigrations("postgres://nobody:nothing@127.0.0.1:1/none?sslmode=disable&connect_timeout=1")
 	if err == nil {
 		t.Fatal("migrating an unreachable database succeeded")
+	}
+}
+
+// fastAssortmentColumn reports whether node_profile_revisions carries the
+// nullable fast assortment column of migration 0010.
+func fastAssortmentColumn(t *testing.T, pool *pgxpool.Pool) (present, nullable bool) {
+	t.Helper()
+	var isNullable string
+	err := pool.QueryRow(context.Background(), `SELECT is_nullable FROM information_schema.columns
+		WHERE table_name = 'node_profile_revisions' AND column_name = 'fast_assortment_volume_dm3'`).Scan(&isNullable)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, false
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	return true, isNullable == "YES"
+}
+
+// TestMigration0010AddsAndDropsOnlyTheFastAssortmentColumn proves the fast
+// assortment volume arrives alone on node_profile_revisions and leaves with
+// it (ADR 0021). The RESERVE subtype needs no migration: subtype is free text.
+func TestMigration0010AddsAndDropsOnlyTheFastAssortmentColumn(t *testing.T) {
+	url := emptyURL(t)
+	pool := openPool(t, url)
+	m := migrator(t, url)
+	if err := m.Up(); err != nil {
+		t.Fatalf("up: %v", err)
+	}
+	if present, nullable := fastAssortmentColumn(t, pool); !present || !nullable {
+		t.Fatal("the nullable fast assortment column of migration 0010 is missing")
+	}
+	if err := m.Steps(-1); err != nil {
+		t.Fatalf("step down: %v", err)
+	}
+	wantVersion(t, m, latestMigration-1)
+	if present, _ := fastAssortmentColumn(t, pool); present {
+		t.Fatal("the down migration left the fast assortment column behind")
 	}
 }

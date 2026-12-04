@@ -34,3 +34,5 @@ The *Status* column is copied from each ADR's own `## Status` section.
 | [0018](./0018-lane-emission-declaration.md) | lane emission declaration (gCo2e, planner-declared) | Accepted (2026-11-14) |
 | [0019](./0019-inbound-monthly-volume.md) | inbound monthly volume limit (dm3, node-declared) | Accepted (2026-11-14) |
 | [0020](./0020-every-problem-type-has-a-replay-class.md) | every problem type has a replay class; a retryable refusal is not stored under its Idempotency-Key | Accepted (2026-11-19) |
+| [0021](./0021-fast-assortment-volume.md) | fast assortment volume on the operational profile (dm3, node-declared) | Proposed (2026-12-04) |
+| [0022](./0022-reserve-fulfilment-centres.md) | reserve fulfilment centres: the RESERVE subtype and its transfer lane | Proposed (2026-12-04) |

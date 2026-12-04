@@ -38,6 +38,10 @@ const (
 	SubtypeSubSameDay  Subtype = "SUB_SAME_DAY"
 	SubtypeFresh       Subtype = "FRESH"
 	SubtypeMicro       Subtype = "MICRO"
+	// SubtypeReserve is a bulk-storage fulfilment centre that feeds forward
+	// centres over a lane and is never a promise source itself (ADR 0022).
+	// Fixed at registration, never a profile field.
+	SubtypeReserve Subtype = "RESERVE"
 )
 
 // Status is the lifecycle state of a node.
@@ -85,7 +89,7 @@ var typeRules = map[Type]TypeRule{
 		Capabilities: Capabilities{Outbound: true, Inbound: true},
 		Subtypes: []Subtype{
 			SubtypeSortable, SubtypeNonSortable, SubtypeXL, SubtypeSoftLines,
-			SubtypeSubSameDay, SubtypeFresh, SubtypeMicro,
+			SubtypeSubSameDay, SubtypeFresh, SubtypeMicro, SubtypeReserve,
 		},
 	},
 	InboundCrossDock: {Operators: []Operator{OperatorVendor}, Capabilities: Capabilities{Inbound: true}},

@@ -54,20 +54,22 @@ type profileRow struct {
 	SortDwell        *int
 	Inbound          []byte
 	MonthlyVolumeDm3 *int
-	DeclaredBy       *string
-	DeclaredAt       *time.Time
+	// FastAssortmentVolumeDm3 is the first-class column of migration 0010 (ADR 0021).
+	FastAssortmentVolumeDm3 *int
+	DeclaredBy              *string
+	DeclaredAt              *time.Time
 }
 
 // profileColumns lists the columns of node_profile_revisions under the alias
 // p, in the order dest scans them.
 const profileColumns = `p.revision, p.timezone, p.operating_hours, p.holidays, p.handling_time_minutes, p.cutoffs,
-	p.throughput_value, p.throughput_time_unit, p.throughput_unit, p.sort_dwell_minutes, p.inbound, p.monthly_volume_dm3, p.declared_by, p.declared_at`
+	p.throughput_value, p.throughput_time_unit, p.throughput_unit, p.sort_dwell_minutes, p.inbound, p.monthly_volume_dm3, p.fast_assortment_volume_dm3, p.declared_by, p.declared_at`
 
 // dest returns the scan targets matching profileColumns.
 func (p *profileRow) dest() []any {
 	return []any{
 		&p.Revision, &p.Timezone, &p.OperatingHours, &p.Holidays, &p.HandlingTime, &p.Cutoffs,
-		&p.ThroughputValue, &p.ThroughputUnitOf, &p.ThroughputUnit, &p.SortDwell, &p.Inbound, &p.MonthlyVolumeDm3, &p.DeclaredBy, &p.DeclaredAt,
+		&p.ThroughputValue, &p.ThroughputUnitOf, &p.ThroughputUnit, &p.SortDwell, &p.Inbound, &p.MonthlyVolumeDm3, &p.FastAssortmentVolumeDm3, &p.DeclaredBy, &p.DeclaredAt,
 	}
 }
 
@@ -112,9 +114,10 @@ func (p *profileRow) profile() (_ node.OperationalProfile, ok bool, _ error) {
 		ThroughputCap: node.ThroughputCap{
 			Value: derefInt(p.ThroughputValue), TimeUnit: node.TimeUnit(deref(p.ThroughputUnitOf)), Unit: deref(p.ThroughputUnit),
 		},
-		SortDwellMinutes: p.SortDwell,
-		Inbound:          inbound,
-		DeclaredBy:       node.DeclaredBy(deref(p.DeclaredBy)),
+		SortDwellMinutes:        p.SortDwell,
+		Inbound:                 inbound,
+		FastAssortmentVolumeDm3: p.FastAssortmentVolumeDm3,
+		DeclaredBy:              node.DeclaredBy(deref(p.DeclaredBy)),
 	}
 	prof, err := node.NewOperationalProfile(decl, timeOrZero(p.DeclaredAt))
 	if err != nil {

@@ -42,7 +42,7 @@ type goldenCase struct {
 
 func goldenCases() []goldenCase {
 	return []goldenCase{
-		registeredVendorCase(), registeredNetworkCase(), registeredPickupPointCase(), profileSortCase(), profileMinimalCase(), profileInboundCase(), profilePartialInboundCase(),
+		registeredVendorCase(), registeredNetworkCase(), registeredPickupPointCase(), profileSortCase(), profileMinimalCase(), profileInboundCase(), profilePartialInboundCase(), profileFastAssortmentCase(),
 		{
 			"NodeActivated", node.NodeActivated{Header: header, NodeID: "node-1", ActivatedAt: later},
 			"node", "node-1", `{"nodeId":"node-1","activatedAt":"2026-10-08T12:30:15.123456Z"}`,
@@ -336,5 +336,26 @@ func TestEncoderRejectsAnEmptySubject(t *testing.T) {
 	_, err := NewEncoder().Encode(node.NodeActivated{Header: header, ActivatedAt: at})
 	if err == nil || !strings.Contains(err.Error(), "empty subject") {
 		t.Fatalf("err = %v, want an empty-subject error", err)
+	}
+}
+
+func profileFastAssortmentCase() goldenCase {
+	volume := 4200
+	return goldenCase{
+		"NodeOperationalProfileDeclared with a fast assortment volume",
+		node.NodeOperationalProfileDeclared{
+			Header: header, NodeID: "node-5", ProfileRevision: 1, Timezone: "America/Sao_Paulo",
+			OperatingHoursByDay: node.OperatingHours{node.Monday: {Start: "06:00", End: "22:00"}},
+			HandlingTimeMinutes: 60, Cutoffs: []node.CutoffSlot{{LocalTime: "12:00"}},
+			ThroughputCap:           node.ThroughputCap{Value: 50, TimeUnit: node.TimeUnitHour, Unit: node.UnitOrder},
+			FastAssortmentVolumeDm3: &volume,
+			DeclaredBy:              node.DeclaredByVendor,
+		},
+		"node", "node-5",
+		`{"nodeId":"node-5","profileRevision":1,"timezone":"America/Sao_Paulo",` +
+			`"operatingHoursByDay":{"monday":{"start":"06:00","end":"22:00"}},` +
+			`"holidays":[],"handlingTimeMinutes":60,"cutoffs":[{"localTime":"12:00"}],` +
+			`"throughputCap":{"value":50,"timeUnit":"HOUR","unit":"ORDER"},` +
+			`"fastAssortmentVolumeDm3":4200,"declaredBy":"VENDOR"}`,
 	}
 }
