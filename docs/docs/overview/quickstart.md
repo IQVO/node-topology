@@ -15,7 +15,7 @@ This walks from a clean checkout to a running `cmd/api` with a real region, node
 - Docker, for a local PostgreSQL and one Kafka broker. `make integration` also needs Docker (testcontainers boots its own).
 - `curl`. Optional: `golangci-lint` v2.14.0 (`make lint`), `gremlins` v0.6.0 (`make mutation`), `govulncheck` (`make vuln`).
 
-The service has no in-memory mode: `DATABASE_URL` and `KAFKA_BROKERS` are mandatory and a missing one stops the process before it binds a port. In the kind cluster the single shared broker is reachable at `localhost:9092`; the docker-compose Kafka of the old template is retired, so for a laptop-only run start a standalone broker as below.
+The service has no in-memory mode: `DATABASE_URL` and `KAFKA_BROKERS` are mandatory and a missing one stops the process before it binds a port. In the k3s cluster the single shared broker is reachable at `localhost:9092`; the docker-compose Kafka of the old template is retired, so for a laptop-only run start a standalone broker as below.
 
 ## Make targets
 
