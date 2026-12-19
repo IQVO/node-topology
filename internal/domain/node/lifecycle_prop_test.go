@@ -7,141 +7,188 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"pgregory.net/rapid"
 
 	"github.com/claudioed/node-topology/internal/domain/shared"
 )
 
+// propZone is a non-UTC zone: every command runs with the caller's clock in it, so the model can require that the
+// aggregate stores and publishes UTC instants.
+var propZone = time.FixedZone("BRT", -3*60*60)
+
 // propFault breaks one rule of a profile declaration. applies says whether the rule can be broken for a node of
 // that type and operator; want is the sentinel the declaration must then be refused with (nil: no rule is broken,
-// the fault only shapes the declaration).
+// the fault only shapes the declaration). late marks the one rule DeclareProfile checks after the completeness rule
+// of an ACTIVE fulfilment centre (sort dwell, the last check of checkProfileFits); every other rule comes before it.
 type propFault struct {
 	name    string
 	applies func(Type, Operator) bool
 	mutate  func(*ProfileDeclaration)
 	want    error
+	late    bool
 }
 
 func propAlways(Type, Operator) bool { return true }
 
 var propFaults = []propFault{
-	{"none", propAlways, func(*ProfileDeclaration) {}, nil},
-	{"inbound-without-capability", func(t Type, _ Operator) bool { return !t.Capabilities().Inbound },
-		func(d *ProfileDeclaration) { v := 5; d.Inbound = &InboundLimits{MaxCartonWeightG: &v} }, ErrInboundLimitsNotAllowed},
+	{"none", propAlways, func(*ProfileDeclaration) {}, nil, false},
+	{"inbound-without-capability", func(t Type, _ Operator) bool { return t != FulfillmentCenter && t != InboundCrossDock },
+		func(d *ProfileDeclaration) { v := 5; d.Inbound = &InboundLimits{MaxCartonWeightG: &v} }, ErrInboundLimitsNotAllowed, false},
 	{"fast-assortment-outside-fc", func(t Type, _ Operator) bool { return t != FulfillmentCenter },
-		func(d *ProfileDeclaration) { v := 5; d.FastAssortmentVolumeDm3 = &v }, shared.ErrValidation},
+		func(d *ProfileDeclaration) { v := 5; d.FastAssortmentVolumeDm3 = &v }, shared.ErrValidation, false},
 	{"sort-dwell-outside-sort-types", func(t Type, _ Operator) bool { return t != SortationCenter && t != AirHub },
-		func(d *ProfileDeclaration) { v := 5; d.SortDwellMinutes = &v }, ErrSortDwellNotAllowed},
+		func(d *ProfileDeclaration) { v := 5; d.SortDwellMinutes = &v }, ErrSortDwellNotAllowed, true},
 	{"vendor-declares-network-node", func(_ Type, o Operator) bool { return o == OperatorNetwork },
-		func(d *ProfileDeclaration) { d.DeclaredBy = DeclaredByVendor }, shared.ErrValidation},
-	{"timezone-shape", propAlways, func(d *ProfileDeclaration) { d.Timezone = "not a zone" }, shared.ErrValidation},
+		func(d *ProfileDeclaration) { d.DeclaredBy = DeclaredByVendor }, shared.ErrValidation, false},
+	{"timezone-shape", propAlways, func(d *ProfileDeclaration) { d.Timezone = "not a zone" }, shared.ErrValidation, false},
 	{"cutoff-outside-hours", propAlways, func(d *ProfileDeclaration) {
 		d.OperatingHours = OperatingHours{Monday: {Start: "08:00", End: "12:00"}}
 		d.Cutoffs = []CutoffSlot{{LocalTime: "13:00", Days: []Weekday{Monday}}}
-	}, ErrCutoffOutsideOperatingHours},
-	{"no-cutoff", propAlways, func(d *ProfileDeclaration) { d.Cutoffs = nil }, nil},
-	{"zero-handling", propAlways, func(d *ProfileDeclaration) { d.HandlingTimeMinutes = 0 }, nil},
+	}, ErrCutoffOutsideOperatingHours, false},
+	{"no-cutoff", propAlways, func(d *ProfileDeclaration) { d.Cutoffs = nil }, nil, false},
+	{"zero-handling", propAlways, func(d *ProfileDeclaration) { d.HandlingTimeMinutes = 0 }, nil, false},
 }
 
-// lifecycleModel is the oracle of one Node: the status, profile revision and completeness the transition table and
-// the profile rules say it must hold, advanced by the same rules the aggregate documents.
+// lifecycleModel is the oracle of one Node: the status, the lifecycle instants, the suspension, the current profile
+// revision and the version the transition table and the profile rules say it must hold. It never reads the node
+// back to decide what the node should do.
 type lifecycleModel struct {
-	n        *Node
-	typ      Type
-	op       Operator
-	status   Status
-	revision int
-	complete bool
-	version  int64
-	now      time.Time
+	n           *Node
+	id          ID
+	typ         Type
+	op          Operator
+	status      Status
+	profile     *OperationalProfile
+	activatedAt time.Time
+	suspendedAt time.Time
+	retiredAt   time.Time
+	reason      string
+	version     int64
+	now         time.Time
+	cov         *modelCoverage
 }
 
-func propIsAny(err error, want []error) bool {
-	return err != nil && slices.ContainsFunc(want, func(w error) bool { return errors.Is(err, w) })
+func newLifecycleModel(n *Node, in Registration, cov *modelCoverage) *lifecycleModel {
+	return &lifecycleModel{n: n, id: in.ID, typ: in.Type, op: in.Operator, status: StatusProposed, version: 1, now: propNow, cov: cov}
 }
 
-// step runs one command and compares it with the model: want lists the sentinels the command breaks (any one of them
-// is an acceptable refusal); empty means it must succeed with exactly one event of the given name, version+1.
-func (m *lifecycleModel) step(t *rapid.T, event string, run func(time.Time) ([]shared.Event, error), want []error, accept func()) {
+func (m *lifecycleModel) revision() int {
+	if m.profile == nil {
+		return 0
+	}
+	return m.profile.Revision
+}
+
+// complete is the model's own reading of the activation rule: at least one cutoff and a handling time above zero.
+func (m *lifecycleModel) complete() bool {
+	return m.profile != nil && len(m.profile.Cutoffs) > 0 && m.profile.HandlingTimeMinutes > 0
+}
+
+func (m *lifecycleModel) header() shared.Header { return shared.Header{Version: m.version, At: m.now} }
+
+// step runs one command with the clock in propZone and compares it with the model. want is the one sentinel the
+// command must be refused with (rule order decides which), nil means it must succeed; then expect advances the model
+// and returns the single event the command must raise, compared field by field.
+func (m *lifecycleModel) step(t *rapid.T, label string, run func(time.Time) ([]shared.Event, error), want error, expect func() shared.Event) {
 	m.now = m.now.Add(time.Minute)
 	before := m.n.Snapshot()
-	events, err := run(m.now)
-	if len(want) > 0 {
-		if !propIsAny(err, want) {
-			t.Fatalf("%s: got %v, want one of %v", event, err, want)
+	events, err := run(m.now.In(propZone))
+	if want != nil {
+		if !errors.Is(err, want) {
+			t.Fatalf("%s in %s: got %v, want %v", label, m.status, err, want)
 		}
 		if len(events) != 0 || !reflect.DeepEqual(before, m.n.Snapshot()) {
-			t.Fatalf("%s: a refused command raised %d events or changed the node", event, len(events))
+			t.Fatalf("%s: a refused command raised %d events or changed the node", label, len(events))
 		}
+		m.cov.hit("refused:" + label + ":" + want.Error())
 		return
 	}
 	if err != nil {
-		t.Fatalf("%s: %v", event, err)
+		t.Fatalf("%s in %s: %v", label, m.status, err)
 	}
 	m.version++
-	if len(events) != 1 || events[0].EventName() != event || events[0].AggregateVersion() != m.version || m.n.Version() != m.version ||
-		!events[0].OccurredAt().Equal(m.now) {
-		t.Fatalf("%s: events %+v, node version %d, model %d", event, events, m.n.Version(), m.version)
+	if want := expect(); !reflect.DeepEqual(events, []shared.Event{want}) {
+		t.Fatalf("%s: events %+v, want [%+v]", label, events, want)
 	}
-	accept()
+	m.cov.hit("ok:" + label)
 }
 
 func (m *lifecycleModel) activate(t *rapid.T) {
-	var want []error
+	var want error
 	switch {
 	case m.status == StatusRetired:
-		want = append(want, ErrNodeRetired)
+		want = ErrNodeRetired
 	case m.status == StatusActive:
-		want = append(want, shared.ErrIllegalTransition)
-	case m.typ == FulfillmentCenter && !m.complete:
-		want = append(want, ErrIncompleteOperationalProfile)
+		want = shared.ErrIllegalTransition
+	case m.typ == FulfillmentCenter && !m.complete():
+		want = ErrIncompleteOperationalProfile
 	}
-	m.step(t, "NodeActivated", m.n.Activate, want, func() {
-		m.status = StatusActive
-		if !m.n.ActivatedAt().Equal(m.now) || m.n.SuspendReason() != "" || !m.n.SuspendedAt().IsZero() {
-			t.Fatalf("activation left activatedAt %v, suspension %q", m.n.ActivatedAt(), m.n.SuspendReason())
-		}
+	label := "activate"
+	if m.status == StatusSuspended {
+		label = "reactivate"
+	}
+	m.step(t, label, m.n.Activate, want, func() shared.Event {
+		m.status, m.activatedAt, m.suspendedAt, m.reason = StatusActive, m.now, time.Time{}, ""
+		return NodeActivated{Header: m.header(), NodeID: m.id, ActivatedAt: m.now}
 	})
+}
+
+// propReasonValid is the documented reason rule written out: non-blank, trimmed, at most MaxReason characters
+// (not bytes), no C0 control character and no DEL.
+func propReasonValid(s string) bool {
+	return s != "" && strings.TrimSpace(s) == s && utf8.RuneCountInString(s) <= MaxReason &&
+		!strings.ContainsFunc(s, func(r rune) bool { return r < 0x20 || r == 0x7f })
 }
 
 func (m *lifecycleModel) suspend(t *rapid.T) {
 	reason := rapid.OneOf(
 		rapid.StringMatching(`[A-Za-z][A-Za-z ]{0,40}[A-Za-z]`),
-		rapid.SampledFrom([]string{"", " ", " lead", "trail ", "tab\there", "nul\x00", strings.Repeat("x", MaxReason+1)}),
+		rapid.SampledFrom([]string{
+			"", " ", " lead", "trail ", "tab\there", "nul\x00", "del\x7f", "x",
+			strings.Repeat("x", MaxReason), strings.Repeat("é", MaxReason), strings.Repeat("x", MaxReason+1),
+		}),
 	).Draw(t, "reason")
-	var want []error
+	var want error
 	switch {
 	case m.status == StatusRetired:
-		want = append(want, ErrNodeRetired)
+		want = ErrNodeRetired
 	case m.status != StatusActive:
-		want = append(want, shared.ErrIllegalTransition)
+		want = shared.ErrIllegalTransition
+	case !propReasonValid(reason):
+		want = shared.ErrValidation
 	}
-	if !shared.ValidTextN(reason, MaxReason) {
-		want = append(want, shared.ErrValidation)
-	}
-	m.step(t, "NodeSuspended", func(now time.Time) ([]shared.Event, error) { return m.n.Suspend(reason, now) }, want, func() {
-		m.status = StatusSuspended
-		if m.n.SuspendReason() != reason || !m.n.SuspendedAt().Equal(m.now) {
-			t.Fatalf("suspension recorded %q at %v", m.n.SuspendReason(), m.n.SuspendedAt())
-		}
+	m.step(t, "suspend", func(now time.Time) ([]shared.Event, error) { return m.n.Suspend(reason, now) }, want, func() shared.Event {
+		m.status, m.suspendedAt, m.reason = StatusSuspended, m.now, reason
+		return NodeSuspended{Header: m.header(), NodeID: m.id, Reason: reason, SuspendedAt: m.now}
 	})
 }
 
 func (m *lifecycleModel) retire(t *rapid.T) {
-	var want []error
+	var want error
 	switch m.status {
 	case StatusRetired:
-		want = append(want, ErrNodeRetired)
+		want = ErrNodeRetired
 	case StatusProposed:
-		want = append(want, shared.ErrIllegalTransition)
+		want = shared.ErrIllegalTransition
 	}
-	m.step(t, "NodeRetired", m.n.Retire, want, func() {
-		m.status = StatusRetired
-		if !m.n.RetiredAt().Equal(m.now) {
-			t.Fatalf("retiredAt %v, want %v", m.n.RetiredAt(), m.now)
-		}
+	m.step(t, "retire:"+string(m.status), m.n.Retire, want, func() shared.Event {
+		m.status, m.retiredAt = StatusRetired, m.now
+		return NodeRetired{Header: m.header(), NodeID: m.id, RetiredAt: m.now}
 	})
+}
+
+// propNormalised is the documented normal form of an accepted declaration: holidays sorted, absent lists and hours
+// held as empty ones.
+func propNormalised(d ProfileDeclaration) ProfileDeclaration {
+	d.Holidays = append([]string{}, d.Holidays...)
+	slices.Sort(d.Holidays)
+	d.Cutoffs = append([]CutoffSlot{}, d.Cutoffs...)
+	if d.OperatingHours == nil {
+		d.OperatingHours = OperatingHours{}
+	}
+	return d
 }
 
 func (m *lifecycleModel) declare(t *rapid.T) {
@@ -149,76 +196,244 @@ func (m *lifecycleModel) declare(t *rapid.T) {
 	for _, f := range propFaults {
 		if f.applies(m.typ, m.op) {
 			faults = append(faults, f)
+			if f.want != nil { // refusing faults count twice: each is rare once the type filter applies
+				faults = append(faults, f)
+			}
 		}
 	}
 	fault := rapid.SampledFrom(faults).Draw(t, "fault")
-	revision := m.revision + rapid.IntRange(-2, 3).Draw(t, "revisionStep")
+	revision := m.revision() + rapid.IntRange(-2, 3).Draw(t, "revisionStep")
 	d := propDecl(t, m.typ, m.op, max(revision, 0))
 	fault.mutate(&d)
+	m.declareWith(t, d, fault)
+}
 
-	var want []error
-	if m.status == StatusRetired {
-		want = append(want, ErrNodeRetired)
+// declareWith runs DeclareProfile with d, which breaks at most the rule of fault, and predicts its outcome in the
+// order DeclareProfile checks its rules: RETIRED, a stale revision, the fault's own rule (unless it is the late sort
+// dwell rule), the completeness of an ACTIVE fulfilment centre, then the late rule.
+func (m *lifecycleModel) declareWith(t *rapid.T, d ProfileDeclaration, fault propFault) {
+	var want error
+	switch {
+	case m.status == StatusRetired:
+		want = ErrNodeRetired
+	case d.Revision <= m.revision():
+		want = ErrStaleProfileRevision
+	case fault.want != nil && !fault.late:
+		want = fault.want
+	case m.status == StatusActive && m.typ == FulfillmentCenter && !propComplete(d):
+		want = ErrIncompleteOperationalProfile
+	case fault.want != nil:
+		want = fault.want
 	}
-	if d.Revision <= m.revision {
-		want = append(want, ErrStaleProfileRevision)
-	}
-	if fault.want != nil {
-		want = append(want, fault.want)
-	}
-	if m.status == StatusActive && m.typ == FulfillmentCenter && !propComplete(d) {
-		want = append(want, ErrIncompleteOperationalProfile)
-	}
-	m.step(t, "NodeOperationalProfileDeclared", func(now time.Time) ([]shared.Event, error) { return m.n.DeclareProfile(d, now) }, want, func() {
-		m.revision, m.complete = d.Revision, propComplete(d)
-		p, ok := m.n.Profile()
-		if !ok || p.Revision != d.Revision || !p.DeclaredAt.Equal(m.now) || p.Complete() != m.complete {
-			t.Fatalf("declared revision %d, node holds %+v (ok=%v)", d.Revision, p, ok)
+	m.step(t, "declare", func(now time.Time) ([]shared.Event, error) { return m.n.DeclareProfile(d, now) }, want, func() shared.Event {
+		e := propNormalised(d)
+		m.profile = &OperationalProfile{ProfileDeclaration: e, DeclaredAt: m.now}
+		return NodeOperationalProfileDeclared{
+			Header: m.header(), NodeID: m.id, ProfileRevision: e.Revision, Timezone: e.Timezone,
+			OperatingHoursByDay: e.OperatingHours, Holidays: e.Holidays, HandlingTimeMinutes: e.HandlingTimeMinutes,
+			Cutoffs: e.Cutoffs, ThroughputCap: e.ThroughputCap, SortDwellMinutes: e.SortDwellMinutes, Inbound: e.Inbound,
+			FastAssortmentVolumeDm3: e.FastAssortmentVolumeDm3, DeclaredBy: e.DeclaredBy,
 		}
 	})
 }
 
-// check holds after every action: the node agrees with the model, restores from its own snapshot unchanged, and the
-// two documented cross-field invariants hold.
+// declareShaped declares the next revision, valid for the node, made complete (one cutoff inside Monday's hours and
+// a handling time above zero) or incomplete (no cutoff) on purpose; withDwell also breaks the late sort dwell rule,
+// so an ACTIVE fulfilment centre sees the completeness rule and the sort dwell rule in both combinations.
+func (m *lifecycleModel) declareShaped(t *rapid.T, complete, withDwell bool) {
+	d := propDecl(t, m.typ, m.op, m.revision()+1)
+	d.OperatingHours = OperatingHours{Monday: {Start: "08:00", End: "18:00"}}
+	d.Cutoffs = nil
+	if complete {
+		d.Cutoffs = []CutoffSlot{{LocalTime: "10:00"}}
+		d.HandlingTimeMinutes = max(d.HandlingTimeMinutes, 1)
+	}
+	fault := propFaults[0]
+	if withDwell {
+		fault = propFaults[3]
+		fault.mutate(&d)
+	}
+	m.declareWith(t, d, fault)
+}
+
+// advance runs the next legal command of the happy path for the current state, through the same checked helpers,
+// so the deep states (a fulfilment centre suspended with an incomplete revision) are reached at 100 checks: a
+// fulfilment centre first declares a complete profile, an ACTIVE node is suspended, a SUSPENDED fulfilment centre
+// sometimes declares an incomplete revision before it is activated again.
+func (m *lifecycleModel) advance(t *rapid.T) {
+	fc := m.typ == FulfillmentCenter
+	switch m.status {
+	case StatusProposed:
+		if fc && !m.complete() {
+			m.declareShaped(t, true, false)
+			return
+		}
+		m.activate(t)
+	case StatusActive:
+		if fc && rapid.IntRange(0, 2).Draw(t, "activeDeclare") == 0 {
+			m.declareShaped(t, rapid.Bool().Draw(t, "activeComplete"), rapid.Bool().Draw(t, "activeDwell"))
+			return
+		}
+		m.step(t, "suspend", func(now time.Time) ([]shared.Event, error) { return m.n.Suspend("strike", now) }, nil, func() shared.Event {
+			m.status, m.suspendedAt, m.reason = StatusSuspended, m.now, "strike"
+			return NodeSuspended{Header: m.header(), NodeID: m.id, Reason: "strike", SuspendedAt: m.now}
+		})
+	case StatusSuspended:
+		if fc && m.complete() && rapid.Bool().Draw(t, "suspendedIncomplete") {
+			m.declareShaped(t, false, false)
+			return
+		}
+		m.activate(t)
+	case StatusRetired:
+	}
+}
+
+// propNodeView is everything the node exposes about its lifecycle, as one comparable value.
+type propNodeView struct {
+	Status                              Status
+	Version                             int64
+	Revision                            int
+	ActivatedAt, SuspendedAt, RetiredAt time.Time
+	Reason                              string
+	Profile                             *OperationalProfile
+	AcceptsDemand                       bool
+}
+
+func propViewOf(n *Node) propNodeView {
+	v := propNodeView{
+		Status: n.Status(), Version: n.Version(), Revision: n.ProfileRevision(), ActivatedAt: n.ActivatedAt(),
+		SuspendedAt: n.SuspendedAt(), RetiredAt: n.RetiredAt(), Reason: n.SuspendReason(), AcceptsDemand: n.AcceptsDemand(),
+	}
+	if p, ok := n.Profile(); ok {
+		v.Profile = &p
+	}
+	return v
+}
+
+func (m *lifecycleModel) view() propNodeView {
+	return propNodeView{
+		Status: m.status, Version: m.version, Revision: m.revision(), ActivatedAt: m.activatedAt, SuspendedAt: m.suspendedAt,
+		RetiredAt: m.retiredAt, Reason: m.reason, Profile: m.profile,
+		AcceptsDemand: m.status == StatusActive && m.typ == FulfillmentCenter, // only a fulfilment centre is OUTBOUND
+	}
+}
+
+// check holds after every action: the node agrees with the model getter by getter, an ACTIVE fulfilment centre is
+// complete, and the node restores from its own snapshot unchanged, also when the row comes back in another zone and
+// when the caller scribbles on the snapshot it restored from.
 func (m *lifecycleModel) check(t *rapid.T) {
-	if m.n.Status() != m.status || m.n.Version() != m.version || m.n.ProfileRevision() != m.revision {
-		t.Fatalf("node %s v%d rev %d, model %s v%d rev %d", m.n.Status(), m.n.Version(), m.n.ProfileRevision(), m.status, m.version, m.revision)
+	if got, want := propViewOf(m.n), m.view(); !reflect.DeepEqual(got, want) {
+		t.Fatalf("node %+v, model %+v", got, want)
+	}
+	if m.status == StatusActive && m.typ == FulfillmentCenter && !m.complete() {
+		t.Fatalf("an ACTIVE fulfilment centre holds an incomplete profile")
 	}
 	snap := m.n.Snapshot()
 	back, err := Restore(snap)
 	if err != nil || !reflect.DeepEqual(back.Snapshot(), snap) {
 		t.Fatalf("snapshot does not restore unchanged: %v", err)
 	}
-	if got, want := m.n.AcceptsDemand(), m.status == StatusActive && m.typ.Capabilities().Outbound; got != want {
-		t.Fatalf("AcceptsDemand = %v in %s for %s", got, m.status, m.typ)
+	m.checkRezonedRestore(t, snap)
+}
+
+func propRezone(at time.Time) time.Time {
+	if at.IsZero() {
+		return at
 	}
-	if m.status == StatusActive && m.typ == FulfillmentCenter && !m.complete {
-		t.Fatalf("an ACTIVE fulfilment centre holds an incomplete profile")
+	return at.In(propZone)
+}
+
+// checkRezonedRestore restores a copy of the row whose lifecycle instants are in another zone (as a driver may hand
+// them back) and requires the UTC row back; then scribbles on that copy and requires the restored node unchanged.
+func (m *lifecycleModel) checkRezonedRestore(t *rapid.T, want Snapshot) {
+	z := m.n.Snapshot()
+	z.ActivatedAt, z.SuspendedAt, z.RetiredAt = propRezone(z.ActivatedAt), propRezone(z.SuspendedAt), propRezone(z.RetiredAt)
+	back, err := Restore(z)
+	if err != nil || !reflect.DeepEqual(back.Snapshot(), want) {
+		t.Fatalf("a re-zoned row does not restore to the UTC row: %v", err)
 	}
-	if m.n.Capabilities() != m.typ.Capabilities() {
-		t.Fatalf("capabilities drifted from the type")
+	if z.Location.Lat != nil {
+		*z.Location.Lat, *z.Location.Lon = 99, 199
+	}
+	if z.Vendor != nil {
+		z.Vendor.VendorID = "scribbled"
+	}
+	if z.Profile != nil {
+		z.Profile.Revision = -1
+		if len(z.Profile.Holidays) > 0 {
+			z.Profile.Holidays[0] = "scribbled"
+		}
+		if len(z.Profile.Cutoffs) > 0 {
+			z.Profile.Cutoffs[0].LocalTime = "99:99"
+		}
+	}
+	if !reflect.DeepEqual(back.Snapshot(), want) {
+		t.Fatalf("the restored node aliases the snapshot it was restored from")
 	}
 }
 
-// TestNodeLifecycleProp drives a node through random activate / suspend / retire / declare-profile commands, valid
-// and invalid, and checks every outcome against the transition table and the profile rules: refused commands change
-// nothing and raise nothing, accepted ones raise exactly one event at version+1, RETIRED is terminal, and the node
-// always restores from its own snapshot.
-func TestNodeLifecycleProp(t *testing.T) {
+func (m *lifecycleModel) state() string { return string(m.status) }
+
+// runNodeModel registers a node (a fulfilment centre in 8 of 20 runs: it is the type with the profile rules)
+// and drives it through 5 to 80 activate / suspend / retire / declare-profile commands, legal and illegal for the
+// current state, plus advance steps. An explicit weighted loop instead of t.Repeat: with four uniform commands the
+// absorbing RETIRED state ends most runs before a fulfilment centre can be suspended with an incomplete revision.
+func runNodeModel(t *testing.T, cov *modelCoverage) {
 	rapid.Check(t, func(t *rapid.T) {
-		in, station := propRegistration(t)
-		n, events, err := Register(in, propRegion(t), station, propNow)
+		types := append(append(Types(), Types()...), FulfillmentCenter, FulfillmentCenter, FulfillmentCenter, FulfillmentCenter, FulfillmentCenter, FulfillmentCenter)
+		in, station := propRegistrationOf(t, rapid.SampledFrom(types).Draw(t, "type"))
+		n, events, err := Register(in, propRegion(t), station, propNow.In(propZone))
 		if err != nil {
 			t.Fatalf("register: %v", err)
 		}
-		if len(events) != 1 || events[0].EventName() != "NodeRegistered" || events[0].AggregateVersion() != 1 || n.Status() != StatusProposed {
-			t.Fatalf("registration: %+v in %s", events, n.Status())
+		want := NodeRegistered{
+			Header: shared.Header{Version: 1, At: propNow}, NodeID: in.ID, NodeType: in.Type, Subtype: in.Subtype,
+			Operator: in.Operator, ServingStationNodeID: in.ServingStationNodeID, RegionID: in.RegionID, Timezone: in.Timezone,
+			PostalCode: in.Location.PostalCode, CountryCode: in.Location.CountryCode,
 		}
-		m := &lifecycleModel{n: n, typ: in.Type, op: in.Operator, status: StatusProposed, version: 1, now: propNow}
-		t.Repeat(map[string]func(*rapid.T){
-			"activate": m.activate, "suspend": m.suspend, "retire": m.retire, "declare": m.declare, "": m.check,
-		})
+		if in.Vendor != nil {
+			want.VendorID, want.VendorNodeCode = in.Vendor.VendorID, in.Vendor.VendorNodeCode
+		}
+		if !reflect.DeepEqual(events, []shared.Event{want}) {
+			t.Fatalf("registration raised %+v, want [%+v]", events, want)
+		}
+		m := newLifecycleModel(n, in, cov)
+		cov.hit("type:" + string(in.Type))
+		cov.loop(t, 5, 80, []modelAction{
+			{"advance", 4, m.advance}, {"activate", 2, m.activate}, {"suspend", 2, m.suspend},
+			{"retire", 1, m.retire}, {"declare", 3, m.declare},
+		}, m.check, m.state)
 	})
+}
+
+// TestNodeLifecycleProp drives a node through random activate / suspend / retire / declare-profile commands, legal
+// and illegal, and checks every outcome against the transition table and the profile rules: a refused command is
+// refused with the sentinel of the first rule it breaks and changes nothing, an accepted one raises exactly the
+// event the model predicts (payload, version+1, UTC instant), RETIRED is terminal, and the node always restores from
+// its own snapshot (also re-zoned) without aliasing it.
+func TestNodeLifecycleProp(t *testing.T) { runNodeModel(t, nil) }
+
+// TestNodeLifecyclePropCoverage is the generator check of TestNodeLifecycleProp at the default 100 checks: every
+// command ran, every state was reached and every accepted and refused outcome happened at least once. It pools two
+// runs: the rarest outcome (inbound limits on a type without INBOUND, which needs a live node and a fresh revision)
+// averages about 15 per run and still missed about 1 run in 500 alone.
+func TestNodeLifecyclePropCoverage(t *testing.T) {
+	cov := newModelCoverage()
+	for range 2 {
+		runNodeModel(t, cov)
+	}
+	t.Logf("outcomes %v", cov.states)
+	cov.require(t,
+		string(StatusActive), string(StatusSuspended), string(StatusRetired),
+		"ok:activate", "ok:reactivate", "ok:suspend", "ok:retire:ACTIVE", "ok:retire:SUSPENDED", "ok:declare",
+		"refused:activate:node retired", "refused:activate:illegal transition", "refused:activate:incomplete operational profile",
+		"refused:reactivate:incomplete operational profile",
+		"refused:suspend:node retired", "refused:suspend:illegal transition", "refused:suspend:validation failed",
+		"refused:retire:RETIRED:node retired", "refused:retire:PROPOSED:illegal transition",
+		"refused:declare:node retired", "refused:declare:stale profile revision", "refused:declare:validation failed",
+		"refused:declare:inbound limits not allowed", "refused:declare:sort dwell not allowed",
+		"refused:declare:cutoff outside operating hours", "refused:declare:incomplete operational profile",
+	)
 }
 
 // snapshotCorruption breaks one invariant of a persisted node row.
@@ -255,7 +470,7 @@ func TestRestoreRefusesCorruptRowsProp(t *testing.T) {
 		if err != nil {
 			t.Fatalf("register: %v", err)
 		}
-		m := &lifecycleModel{n: n, typ: in.Type, op: in.Operator, status: StatusProposed, version: 1, now: propNow}
+		m := newLifecycleModel(n, in, nil)
 		for range rapid.IntRange(0, 12).Draw(t, "commands") {
 			rapid.SampledFrom([]func(*rapid.T){m.activate, m.suspend, m.retire, m.declare}).Draw(t, "command")(t)
 		}

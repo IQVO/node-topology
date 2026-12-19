@@ -142,7 +142,11 @@ func propComplete(d ProfileDeclaration) bool { return len(d.Cutoffs) > 0 && d.Ha
 
 // propRegistration draws a valid registration of a node of a random type, with the station a PICKUP_POINT needs.
 func propRegistration(t *rapid.T) (Registration, *Node) {
-	typ := rapid.SampledFrom(Types()).Draw(t, "type")
+	return propRegistrationOf(t, rapid.SampledFrom(Types()).Draw(t, "type"))
+}
+
+// propRegistrationOf draws a valid registration of a node of type typ, with the station a PICKUP_POINT needs.
+func propRegistrationOf(t *rapid.T, typ Type) (Registration, *Node) {
 	rule, _ := typ.Rule()
 	in := Registration{
 		ID: ID(rapid.StringMatching(`[A-Za-z0-9][A-Za-z0-9._:-]{0,15}`).Draw(t, "id")), Type: typ,

@@ -125,10 +125,14 @@ func laneBreaks(in NewLane, o, d endpoint) []error {
 	return broken
 }
 
+// propZone is a non-UTC zone: commands run with the caller's clock in it, so the model can require UTC instants.
+var propZone = time.FixedZone("BRT", -3*60*60)
+
 // TestOpenAcceptsExactlyTheAllowedLanesProp: Open succeeds exactly when the id, mode and transit are valid, the two
 // endpoints differ, the (origin type, destination type) pair is in the model's lane rules (or is a RESERVE
-// fulfilment centre feeding a non-RESERVE one) and both endpoints are ACTIVE; a refusal is always one of the
-// sentinels of a rule the input actually breaks, and returns no lane and no events.
+// fulfilment centre feeding a non-RESERVE one) and both endpoints are ACTIVE; a success is the OPEN lane at version
+// 1 with exactly the LaneOpened the model predicts (UTC instant); a refusal is the sentinel of the FIRST rule the
+// input breaks, in Open's documented order (values, loop, pair, endpoints), and returns no lane and no events.
 func TestOpenAcceptsExactlyTheAllowedLanesProp(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
 		pair := rapid.OneOf(rapid.SampledFrom(AllowedPairs()), rapid.Just(Pair{node.FulfillmentCenter, node.FulfillmentCenter}), rapid.Custom(func(t *rapid.T) Pair {
@@ -139,107 +143,157 @@ func TestOpenAcceptsExactlyTheAllowedLanesProp(t *testing.T) {
 		in := laneInput(t)
 		broken := laneBreaks(in, o, d)
 
-		l, events, err := Open(in, o.node, d.node, propNow)
+		l, events, err := Open(in, o.node, d.node, propNow.In(propZone))
 		if len(broken) == 0 {
-			if err != nil || l == nil || len(events) != 1 || l.Status() != StatusOpen || l.Version() != 1 || l.OriginNodeID() != o.node.ID() || l.DestinationNodeID() != d.node.ID() {
-				t.Fatalf("a lawful lane was refused or malformed: %v", err)
+			want := LaneOpened{
+				Header: shared.Header{Version: 1, At: propNow}, LaneID: in.ID, OriginNodeID: node.ID(o.id),
+				DestinationNodeID: node.ID(d.id), Mode: in.Mode, NominalTransitMinutes: in.NominalTransitMinutes,
+			}
+			snap := Snapshot{
+				ID: in.ID, OriginNodeID: node.ID(o.id), DestinationNodeID: node.ID(d.id), Mode: in.Mode,
+				NominalTransitMinutes: in.NominalTransitMinutes, Status: StatusOpen, OpenedAt: propNow, Version: 1,
+			}
+			if err != nil || l == nil || !reflect.DeepEqual(events, []shared.Event{want}) || !reflect.DeepEqual(l.Snapshot(), snap) {
+				t.Fatalf("a lawful lane was refused or malformed: %v, events %+v", err, events)
 			}
 			return
 		}
-		if l != nil || events != nil || !slices.ContainsFunc(broken, func(b error) bool { return errors.Is(err, b) }) {
-			t.Fatalf("lane %s/%s -> %s/%s got lane %v, error %v; broken rules %v", o.typ, o.status, d.typ, d.status, l, err, broken)
+		if l != nil || events != nil || !errors.Is(err, broken[0]) {
+			t.Fatalf("lane %s/%s -> %s/%s got lane %v, error %v; first broken rule %v", o.typ, o.status, d.typ, d.status, l, err, broken[0])
 		}
 	})
 }
 
-// laneModel is the oracle of one Lane: status and the two declared values, advanced by the documented rules
-// (declarations only on an OPEN lane and only inside their ceilings, CLOSED is terminal and keeps what was declared).
+// laneModel is the oracle of one Lane: status, the two declared values, the instants and the version, advanced by
+// the documented rules (a value outside its ceiling is a validation error whatever the state, declarations only on
+// an OPEN lane, CLOSED is terminal and keeps what was declared). The identity fields are literals of the setup.
 type laneModel struct {
-	l       *Lane
-	status  Status
-	cost    int64
-	emit    int64
-	version int64
-	now     time.Time
+	l        *Lane
+	status   Status
+	cost     int64
+	emit     int64
+	version  int64
+	openedAt time.Time
+	closedAt time.Time
+	now      time.Time
+	cov      *modelCoverage
 }
 
-func (m *laneModel) refuse(t *rapid.T, what string, run func(time.Time) ([]shared.Event, error), wantAny ...error) {
+// laneView is everything a lane exposes, as one comparable value.
+type laneView struct {
+	ID                  ID
+	Origin, Destination node.ID
+	Mode                Mode
+	Transit             int
+	Status              Status
+	Cost, Emission      int64
+	OpenedAt, ClosedAt  time.Time
+	Version             int64
+}
+
+func laneViewOf(l *Lane) laneView {
+	return laneView{
+		ID: l.ID(), Origin: l.OriginNodeID(), Destination: l.DestinationNodeID(), Mode: l.Mode(), Transit: l.NominalTransitMinutes(),
+		Status: l.Status(), Cost: l.CostPerUnitCents(), Emission: l.EmissionPerUnitG(), OpenedAt: l.OpenedAt(), ClosedAt: l.ClosedAt(), Version: l.Version(),
+	}
+}
+
+func (m *laneModel) view() laneView {
+	return laneView{
+		ID: "lane-1", Origin: "n1", Destination: "n2", Mode: ModeGround, Transit: 60, Status: m.status, Cost: m.cost,
+		Emission: m.emit, OpenedAt: m.openedAt, ClosedAt: m.closedAt, Version: m.version,
+	}
+}
+
+// step runs one command with the clock in propZone. want is the one sentinel it must be refused with (nil: it must
+// succeed); then expect advances the model and returns the single event it must raise.
+func (m *laneModel) step(t *rapid.T, label string, run func(time.Time) ([]shared.Event, error), want error, expect func() shared.Event) {
+	m.now = m.now.Add(time.Minute)
 	before := m.l.Snapshot()
-	events, err := run(m.now)
-	if err == nil || !slices.ContainsFunc(wantAny, func(w error) bool { return errors.Is(err, w) }) || len(events) != 0 || !reflect.DeepEqual(before, m.l.Snapshot()) {
-		t.Fatalf("%s: err %v, events %d; want one of %v and no change", what, err, len(events), wantAny)
+	events, err := run(m.now.In(propZone))
+	if want != nil {
+		if !errors.Is(err, want) || len(events) != 0 || !reflect.DeepEqual(before, m.l.Snapshot()) {
+			t.Fatalf("%s in %s: err %v, events %d; want %v and no change", label, m.status, err, len(events), want)
+		}
+		m.cov.hit("refused:" + label + ":" + want.Error())
+		return
 	}
+	if err != nil {
+		t.Fatalf("%s in %s: %v", label, m.status, err)
+	}
+	m.version++
+	if want := expect(); !reflect.DeepEqual(events, []shared.Event{want}) {
+		t.Fatalf("%s: events %+v, want [%+v]", label, events, want)
+	}
+	m.cov.hit("ok:" + label)
 }
 
-func (m *laneModel) accept(t *rapid.T, event string, run func(time.Time) ([]shared.Event, error)) {
-	events, err := run(m.now)
-	m.version++
-	if err != nil || len(events) != 1 || events[0].EventName() != event || events[0].AggregateVersion() != m.version || m.l.Version() != m.version {
-		t.Fatalf("%s: err %v, events %+v, version %d, model %d", event, err, events, m.l.Version(), m.version)
+// declareWant predicts a declaration: out of 0..ceiling is a validation error first, then a CLOSED lane refuses.
+func (m *laneModel) declareWant(v, ceiling int64) error {
+	switch {
+	case v < 0 || v > ceiling:
+		return shared.ErrValidation
+	case m.status != StatusOpen:
+		return shared.ErrIllegalTransition
 	}
+	return nil
 }
 
 func (m *laneModel) declareCost(t *rapid.T) {
-	m.now = m.now.Add(time.Minute)
-	v := rapid.OneOf(rapid.Int64Range(0, MaxCostPerUnitCents), rapid.SampledFrom([]int64{-1, MaxCostPerUnitCents + 1})).Draw(t, "cost")
-	run := func(now time.Time) ([]shared.Event, error) { return m.l.DeclareCost(v, now) }
-	if v < 0 || v > MaxCostPerUnitCents {
-		m.refuse(t, "DeclareCost out of range", run, shared.ErrValidation, shared.ErrIllegalTransition)
-		return
-	}
-	if m.status != StatusOpen {
-		m.refuse(t, "DeclareCost on a CLOSED lane", run, shared.ErrIllegalTransition)
-		return
-	}
-	m.accept(t, "LaneCostDeclared", run)
-	m.cost = v
+	v := rapid.OneOf(rapid.Int64Range(0, MaxCostPerUnitCents), rapid.SampledFrom([]int64{-1, 0, 1, MaxCostPerUnitCents, MaxCostPerUnitCents + 1})).Draw(t, "cost")
+	m.step(t, "cost", func(now time.Time) ([]shared.Event, error) { return m.l.DeclareCost(v, now) }, m.declareWant(v, MaxCostPerUnitCents), func() shared.Event {
+		m.cost = v
+		return LaneCostDeclared{Header: shared.Header{Version: m.version, At: m.now}, LaneID: "lane-1", CostPerUnitCents: v, DeclaredAt: m.now}
+	})
 }
 
 func (m *laneModel) declareEmission(t *rapid.T) {
-	m.now = m.now.Add(time.Minute)
-	v := rapid.OneOf(rapid.Int64Range(0, MaxEmissionPerUnitG), rapid.SampledFrom([]int64{-1, MaxEmissionPerUnitG + 1})).Draw(t, "emission")
-	run := func(now time.Time) ([]shared.Event, error) { return m.l.DeclareEmission(v, now) }
-	if v < 0 || v > MaxEmissionPerUnitG {
-		m.refuse(t, "DeclareEmission out of range", run, shared.ErrValidation, shared.ErrIllegalTransition)
-		return
-	}
-	if m.status != StatusOpen {
-		m.refuse(t, "DeclareEmission on a CLOSED lane", run, shared.ErrIllegalTransition)
-		return
-	}
-	m.accept(t, "LaneEmissionDeclared", run)
-	m.emit = v
+	v := rapid.OneOf(rapid.Int64Range(0, MaxEmissionPerUnitG), rapid.SampledFrom([]int64{-1, 0, 1, MaxEmissionPerUnitG, MaxEmissionPerUnitG + 1})).Draw(t, "emission")
+	m.step(t, "emission", func(now time.Time) ([]shared.Event, error) { return m.l.DeclareEmission(v, now) }, m.declareWant(v, MaxEmissionPerUnitG), func() shared.Event {
+		m.emit = v
+		return LaneEmissionDeclared{Header: shared.Header{Version: m.version, At: m.now}, LaneID: "lane-1", GCo2ePerUnit: v, DeclaredAt: m.now}
+	})
 }
 
 func (m *laneModel) closeLane(t *rapid.T) {
-	m.now = m.now.Add(time.Minute)
-	if m.status != StatusOpen {
-		m.refuse(t, "Close on a CLOSED lane", m.l.Close, shared.ErrIllegalTransition)
+	// Closing is absorbing: drawn one time in three, so the declarations get exercised on the OPEN lane first.
+	if m.status == StatusOpen && rapid.IntRange(0, 2).Draw(t, "closeNow") > 0 {
 		return
 	}
-	m.accept(t, "LaneClosed", m.l.Close)
-	m.status = StatusClosed
+	var want error
+	if m.status != StatusOpen {
+		want = shared.ErrIllegalTransition
+	}
+	m.step(t, "close", m.l.Close, want, func() shared.Event {
+		m.status, m.closedAt = StatusClosed, m.now
+		return LaneClosed{Header: shared.Header{Version: m.version, At: m.now}, LaneID: "lane-1", ClosedAt: m.now}
+	})
 }
 
+// check holds after every action: the lane agrees with the model getter by getter and restores from its own
+// snapshot unchanged, also when the row comes back with its instants in another zone.
 func (m *laneModel) check(t *rapid.T) {
-	if m.l.Status() != m.status || m.l.CostPerUnitCents() != m.cost || m.l.EmissionPerUnitG() != m.emit || m.l.Version() != m.version {
-		t.Fatalf("lane %s cost %d emission %d v%d, model %s %d %d v%d",
-			m.l.Status(), m.l.CostPerUnitCents(), m.l.EmissionPerUnitG(), m.l.Version(), m.status, m.cost, m.emit, m.version)
-	}
-	if (m.status == StatusClosed) == m.l.ClosedAt().IsZero() {
-		t.Fatalf("closedAt %v in status %s", m.l.ClosedAt(), m.status)
+	if got, want := laneViewOf(m.l), m.view(); got != want {
+		t.Fatalf("lane %+v, model %+v", got, want)
 	}
 	snap := m.l.Snapshot()
 	back, err := Restore(snap)
 	if err != nil || !reflect.DeepEqual(back.Snapshot(), snap) {
 		t.Fatalf("snapshot does not restore unchanged: %v", err)
 	}
+	z := snap
+	z.OpenedAt = z.OpenedAt.In(propZone)
+	if !z.ClosedAt.IsZero() {
+		z.ClosedAt = z.ClosedAt.In(propZone)
+	}
+	if back, err := Restore(z); err != nil || !reflect.DeepEqual(back.Snapshot(), snap) {
+		t.Fatalf("a re-zoned row does not restore to the UTC row: %v", err)
+	}
 }
 
-// TestLaneLifecycleProp drives an OPEN lane through random declare-cost / declare-emission / close commands, in and
-// out of range: declarations only on an OPEN lane, CLOSED is terminal and keeps the declared values, a refused command
-// changes nothing, every accepted one raises one event at version+1, and the lane always restores from its snapshot.
-func TestLaneLifecycleProp(t *testing.T) {
+func (m *laneModel) state() string { return string(m.status) }
+
+func runLaneModel(t *testing.T, cov *modelCoverage) {
 	rapid.Check(t, func(t *rapid.T) {
 		origin := propNode(t, "n1", node.SortationCenter, "", node.StatusActive)
 		dest := propNode(t, "n2", node.DeliveryStation, "", node.StatusActive)
@@ -247,7 +301,24 @@ func TestLaneLifecycleProp(t *testing.T) {
 		if err != nil {
 			t.Fatalf("open: %v", err)
 		}
-		m := &laneModel{l: l, status: StatusOpen, version: 1, now: propNow}
-		t.Repeat(map[string]func(*rapid.T){"cost": m.declareCost, "emission": m.declareEmission, "close": m.closeLane, "": m.check})
+		m := &laneModel{l: l, status: StatusOpen, version: 1, openedAt: propNow, now: propNow, cov: cov}
+		cov.repeat(t, map[string]func(*rapid.T){"cost": m.declareCost, "emission": m.declareEmission, "close": m.closeLane}, m.check, m.state)
 	})
+}
+
+// TestLaneLifecycleProp drives an OPEN lane through random declare-cost / declare-emission / close commands, in and
+// out of range: a value outside its ceiling is a validation error in any state, declarations only on an OPEN lane,
+// CLOSED is terminal and keeps the declared values, a refused command changes nothing, every accepted one raises
+// exactly the event the model predicts (payload, version+1, UTC instant), and the lane always restores from its
+// snapshot (also re-zoned).
+func TestLaneLifecycleProp(t *testing.T) { runLaneModel(t, nil) }
+
+// TestLaneLifecyclePropCoverage is the generator check of TestLaneLifecycleProp at the default 100 checks.
+func TestLaneLifecyclePropCoverage(t *testing.T) {
+	cov := newModelCoverage()
+	runLaneModel(t, cov)
+	t.Logf("outcomes %v", cov.states)
+	cov.require(t, string(StatusOpen), string(StatusClosed), "ok:cost", "ok:emission", "ok:close",
+		"refused:cost:validation failed", "refused:cost:illegal transition", "refused:emission:validation failed",
+		"refused:emission:illegal transition", "refused:close:illegal transition")
 }
