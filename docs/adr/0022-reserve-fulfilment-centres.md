@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed (2026-12-04).
+Accepted (2026-12-04). Implemented on `develop` (status updated 2026-12-18 from Proposed; see commit 8983b2f).
 
 ## Context
 
