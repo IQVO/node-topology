@@ -105,8 +105,21 @@ func (w areaWorld) lawfulDelivery(t *rapid.T) CarrierDelivery {
 	return d
 }
 
+// unusableHandoffs are handoff ids of a well-shaped option that the sort network cannot use: a delivery station that
+// is not ACTIVE, a node nobody loaded.
+var unusableHandoffs = []node.ID{"ds-proposed", "ds-suspended", "ghost"}
+
 func (w areaWorld) delivery(t *rapid.T) CarrierDelivery {
-	if rapid.IntRange(0, 2).Draw(t, "lawful") > 0 {
+	switch rapid.IntRange(0, 5).Draw(t, "lawful") {
+	case 0, 1:
+	case 2: // a lawful CARRIER_HANDOFF list with one handoff node that is not usable
+		d := w.lawfulDelivery(t)
+		if len(d.Carriers) > 0 {
+			i := rapid.IntRange(0, len(d.Carriers)-1).Draw(t, "unusableAt")
+			d.Carriers[i].HandoffNodeID = rapid.SampledFrom(unusableHandoffs).Draw(t, "unusable")
+		}
+		return d
+	default:
 		return w.lawfulDelivery(t)
 	}
 	mode := rapid.SampledFrom([]DeliveryMode{"", ModeNetworkRoute, ModeCarrierHandoff, ModeCarrierHandoff, "TELEPORT"}).Draw(t, "mode")
@@ -116,6 +129,9 @@ func (w areaWorld) delivery(t *rapid.T) CarrierDelivery {
 	}
 	return d
 }
+
+// propZone is a non-UTC zone: commands run with the caller's clock in it, so the model can require UTC instants.
+var propZone = time.FixedZone("BRT", -3*60*60)
 
 // handoffUsable reports whether a handoff node is among the loaded ones and is an ACTIVE delivery station or
 // sortation centre.
@@ -131,9 +147,10 @@ func optionBroken(o CarrierOption) bool {
 		o.CostPerPackageCents < 0 || o.CostPerPackageCents > MaxCarrierCostCents || o.TransitMinutes < 1 || o.TransitMinutes > shared.MaxInt32
 }
 
-// carrierBroken reports whether the carrier half of an assignment breaks a rule: the oracle of carriers.go written
-// out from the documented rules (ADR 0016), independently of the implementation.
-func carrierBroken(d CarrierDelivery, handoffs []*node.Node) bool {
+// carrierShapeBroken reports whether the carrier half breaks a shape rule (ADR 0016): an unknown mode, carriers on a
+// NETWORK_ROUTE area, 0 or more than 4 carriers on a CARRIER_HANDOFF area, a malformed option or a carrier declared
+// twice. The oracle of carriers.go written out from the documented rules, independently of the implementation.
+func carrierShapeBroken(d CarrierDelivery) bool {
 	switch d.Mode {
 	case "", ModeNetworkRoute:
 		return len(d.Carriers) > 0
@@ -146,7 +163,7 @@ func carrierBroken(d CarrierDelivery, handoffs []*node.Node) bool {
 	}
 	seen := map[string]bool{}
 	for _, o := range d.Carriers {
-		if optionBroken(o) || seen[o.CarrierID] || !handoffUsable(o.HandoffNodeID, handoffs) {
+		if optionBroken(o) || seen[o.CarrierID] {
 			return true
 		}
 		seen[o.CarrierID] = true
@@ -154,17 +171,25 @@ func carrierBroken(d CarrierDelivery, handoffs []*node.Node) bool {
 	return false
 }
 
+// handoffBroken reports whether a well-shaped CARRIER_HANDOFF list names a handoff node that is not usable.
+func handoffBroken(d CarrierDelivery, handoffs []*node.Node) bool {
+	return slices.ContainsFunc(d.Carriers, func(o CarrierOption) bool { return !handoffUsable(o.HandoffNodeID, handoffs) })
+}
+
 // areaModel is the oracle of one ServiceArea: the assignment it must hold, advanced by the documented rules.
 type areaModel struct {
 	sa         *ServiceArea
 	w          areaWorld
+	prefix     PostalPrefix
 	assignment int
 	station    node.ID
 	region     region.ID
 	mode       DeliveryMode
 	carriers   []CarrierOption
+	assignedAt time.Time
 	version    int64
 	now        time.Time
+	cov        *modelCoverage
 }
 
 // reassignment is one drawn AssignServiceArea command.
@@ -176,7 +201,8 @@ type reassignment struct {
 }
 
 func (m *areaModel) draw(t *rapid.T) reassignment {
-	version := rapid.OneOf(rapid.IntRange(m.assignment+1, m.assignment+3), rapid.IntRange(m.assignment-1, m.assignment+3), rapid.SampledFrom([]int{-1, 0, 1, MaxAssignmentVersion, MaxAssignmentVersion + 1})).Draw(t, "assignmentVersion")
+	next := rapid.IntRange(m.assignment+1, m.assignment+3)
+	version := rapid.OneOf(next, next, rapid.IntRange(m.assignment-1, m.assignment+3), rapid.SampledFrom([]int{-1, 0, 1, MaxAssignmentVersion, MaxAssignmentVersion + 1})).Draw(t, "assignmentVersion")
 	station := rapid.SampledFrom(append([]*node.Node{m.w.stations[0], m.w.stations[0], m.w.stations[1]}, m.w.stations...)).Draw(t, "station")
 	reg := rapid.SampledFrom(m.w.regions).Draw(t, "region")
 	if station != nil && rapid.IntRange(0, 3).Draw(t, "matchingRegion") > 0 {
@@ -185,90 +211,195 @@ func (m *areaModel) draw(t *rapid.T) reassignment {
 	return reassignment{version: version, station: station, reg: reg, d: m.w.delivery(t)}
 }
 
-// breaks lists the sentinels of the rules the command breaks against the current assignment.
-func (m *areaModel) breaks(c reassignment) []error {
-	var broken []error
-	add := func(violated bool, sentinel error) {
-		if violated {
-			broken = append(broken, sentinel)
-		}
+// predict names the first rule the command breaks against the current assignment, in the order AssignServiceArea
+// documents them (version range, station, stale version, region, carrier shape, handoff nodes), with its sentinel;
+// ("", nil) when it breaks none.
+func (m *areaModel) predict(c reassignment) (string, error) {
+	switch {
+	case c.version < 1 || c.version > MaxAssignmentVersion:
+		return "version", shared.ErrValidation
+	case c.station == nil || c.station.Type() != node.DeliveryStation || c.station.Status() != node.StatusActive:
+		return "station", ErrNotADeliveryStation
+	case c.version <= m.assignment:
+		return "stale", ErrStaleAssignmentVersion
+	case c.reg == nil || c.reg.ID() != c.station.RegionID():
+		return "region", region.ErrUnknownRegion
+	case carrierShapeBroken(c.d):
+		return "carriers", ErrCarrierOptionsInvalid
+	case c.d.Mode == ModeCarrierHandoff && handoffBroken(c.d, c.d.Handoffs):
+		return "handoff", ErrHandoffNodeNotUsable
 	}
-	add(c.version < 1 || c.version > MaxAssignmentVersion, shared.ErrValidation)
-	add(c.station == nil || c.station.Type() != node.DeliveryStation || c.station.Status() != node.StatusActive, ErrNotADeliveryStation)
-	add(c.version <= m.assignment, ErrStaleAssignmentVersion)
-	add(c.station != nil && (c.reg == nil || c.reg.ID() != c.station.RegionID()), region.ErrUnknownRegion)
-	carriers := carrierBroken(c.d, m.w.handoffs)
-	add(carriers, ErrCarrierOptionsInvalid)
-	add(carriers, ErrHandoffNodeNotUsable)
-	return broken
+	return "", nil
+}
+
+// accept advances the model by an accepted command and checks the one event it raised, then that neither the
+// caller's carrier list nor the event's can reach the aggregate.
+func (m *areaModel) accept(t *rapid.T, c reassignment, events []shared.Event) {
+	m.version++
+	m.assignment, m.station, m.region, m.assignedAt = c.version, c.station.ID(), c.reg.ID(), m.now
+	m.mode, m.carriers = c.d.Mode, slices.Clone(c.d.Carriers)
+	if m.mode == "" {
+		m.mode = ModeNetworkRoute
+	}
+	want := ServiceAreaAssigned{
+		Header: shared.Header{Version: m.version, At: m.now}, PostalPrefix: m.prefix, DeliveryStationNodeID: m.station,
+		RegionID: m.region, AssignmentVersion: m.assignment, DeliveryMode: m.mode, Carriers: slices.Clone(m.carriers),
+	}
+	if !reflect.DeepEqual(events, []shared.Event{want}) {
+		t.Fatalf("assignment raised %+v, want [%+v]", events, want)
+	}
+	if len(c.d.Carriers) > 0 {
+		c.d.Carriers[0].CarrierID = "scribbled"
+		events[0].(ServiceAreaAssigned).Carriers[0].CarrierID = "scribbled"
+	}
+	m.cov.hit("ok:" + string(m.mode))
+}
+
+func (m *areaModel) refuse(t *rapid.T, label string, want, err error, events []shared.Event, before Snapshot) {
+	if !errors.Is(err, want) || len(events) != 0 || !reflect.DeepEqual(before, m.sa.Snapshot()) {
+		t.Fatalf("%s (current %d): err %v, events %d; want %v and no change", label, m.assignment, err, len(events), want)
+	}
+	m.cov.hit("refused:" + label)
 }
 
 func (m *areaModel) reassign(t *rapid.T) {
 	m.now = m.now.Add(time.Minute)
 	c := m.draw(t)
-	broken := m.breaks(c)
-
+	label, want := m.predict(c)
 	before := m.sa.Snapshot()
-	events, err := m.sa.Reassign(c.version, c.station, c.reg, c.d, m.now)
-	if len(broken) > 0 {
-		if err == nil || !slices.ContainsFunc(broken, func(b error) bool { return errors.Is(err, b) }) || len(events) != 0 || !reflect.DeepEqual(before, m.sa.Snapshot()) {
-			t.Fatalf("reassign v%d (current %d): err %v, events %d; broken %v", c.version, m.assignment, err, len(events), broken)
-		}
+	events, err := m.sa.Reassign(c.version, c.station, c.reg, c.d, m.now.In(propZone))
+	if want != nil {
+		m.refuse(t, label, want, err, events, before)
 		return
 	}
-	m.version++
-	if err != nil || len(events) != 1 || events[0].AggregateVersion() != m.version || m.sa.Version() != m.version || !events[0].OccurredAt().Equal(m.now) {
-		t.Fatalf("a lawful reassignment failed: %v (events %+v)", err, events)
+	if err != nil {
+		t.Fatalf("a lawful reassignment failed: %v", err)
 	}
-	m.assignment, m.station, m.region = c.version, c.station.ID(), c.reg.ID()
-	m.mode, m.carriers = c.d.Mode, slices.Clone(c.d.Carriers)
-	if m.mode == "" {
-		m.mode = ModeNetworkRoute
+	m.accept(t, c, events)
+}
+
+// areaView is everything a service area exposes, as one comparable value.
+type areaView struct {
+	Prefix     PostalPrefix
+	Station    node.ID
+	Region     region.ID
+	Assignment int
+	AssignedAt time.Time
+	Version    int64
+	Mode       DeliveryMode
+	Carriers   []CarrierOption
+}
+
+func areaViewOf(s *ServiceArea) areaView {
+	return areaView{
+		Prefix: s.PostalPrefix(), Station: s.DeliveryStationNodeID(), Region: s.RegionID(), Assignment: s.AssignmentVersion(),
+		AssignedAt: s.AssignedAt(), Version: s.Version(), Mode: s.DeliveryMode(), Carriers: s.Carriers(),
 	}
 }
 
 func (m *areaModel) check(t *rapid.T) {
 	s := m.sa
-	if s.AssignmentVersion() != m.assignment || s.DeliveryStationNodeID() != m.station || s.RegionID() != m.region || s.Version() != m.version {
-		t.Fatalf("area serves %s/%s at assignment %d v%d, model %s/%s %d v%d",
-			s.DeliveryStationNodeID(), s.RegionID(), s.AssignmentVersion(), s.Version(), m.station, m.region, m.assignment, m.version)
+	want := areaView{
+		Prefix: m.prefix, Station: m.station, Region: m.region, Assignment: m.assignment, AssignedAt: m.assignedAt,
+		Version: m.version, Mode: m.mode, Carriers: m.carriers,
 	}
-	if m.assignment > 0 && (s.DeliveryMode() != m.mode || !slices.Equal(s.Carriers(), m.carriers)) {
-		t.Fatalf("mode %s carriers %v, model %s %v", s.DeliveryMode(), s.Carriers(), m.mode, m.carriers)
+	if got := areaViewOf(s); !reflect.DeepEqual(got, want) {
+		t.Fatalf("area %+v, model %+v", got, want)
 	}
-	if m.assignment > 0 {
-		snap := s.Snapshot()
-		back, err := Restore(snap)
-		if err != nil || !reflect.DeepEqual(back.Snapshot(), snap) {
-			t.Fatalf("snapshot does not restore unchanged: %v", err)
+	snap := s.Snapshot()
+	back, err := Restore(snap)
+	if err != nil || !reflect.DeepEqual(back.Snapshot(), snap) {
+		t.Fatalf("snapshot does not restore unchanged: %v", err)
+	}
+	z := s.Snapshot()
+	z.AssignedAt = z.AssignedAt.In(propZone)
+	back, err = Restore(z)
+	if err != nil || !reflect.DeepEqual(back.Snapshot(), snap) {
+		t.Fatalf("a re-zoned row does not restore to the UTC row: %v", err)
+	}
+	if len(z.Carriers) > 0 {
+		z.Carriers[0].CarrierID = "scribbled"
+		if !reflect.DeepEqual(back.Snapshot(), snap) {
+			t.Fatalf("the restored area aliases the snapshot it was restored from")
 		}
-		if got := s.Carriers(); len(got) > 0 {
-			got[0].CarrierID = "mutated"
-			if s.Carriers()[0].CarrierID == "mutated" {
-				t.Fatalf("Carriers() hands out the aggregate's own list")
-			}
+	}
+	if got := s.Carriers(); len(got) > 0 {
+		got[0].CarrierID = "mutated"
+		if s.Carriers()[0].CarrierID == "mutated" {
+			t.Fatalf("Carriers() hands out the aggregate's own list")
 		}
 	}
 }
 
-// TestServiceAreaAssignmentProp drives one postal prefix through random assignments and reassignments (stations that
-// are or are not ACTIVE delivery stations, regions that do or do not match, carrier lists lawful or not, versions
-// stale, in range or past the ceiling) against a model: the assignment version only ever increases, a refused
-// command changes nothing and raises nothing, an accepted one raises one event at version+1 and replaces station,
-// region, mode and carriers together, the carrier list is private to the aggregate, and it restores from its snapshot.
-func TestServiceAreaAssignmentProp(t *testing.T) {
+func (m *areaModel) state() string { return string(m.mode) }
+
+// start runs the first AssignServiceArea of the prefix (the factory) from a drawn command against the model of an
+// unassigned prefix, after, one time in four, a first attempt under a malformed prefix. A refused first command is
+// followed by the plain first assignment the rest of the run builds on.
+func (m *areaModel) start(t *rapid.T) {
+	if rapid.IntRange(0, 3).Draw(t, "badPrefixFirst") == 0 {
+		bad := PostalPrefix(rapid.SampledFrom([]string{"", "abc", "A B", "01-", "0123456789ABCDEFG", "Ç1"}).Draw(t, "badPrefix"))
+		if !strings.HasSuffix(string(bad), "-") {
+			sa, events, err := Assign(bad, 1, m.w.stations[0], m.w.regions[0], CarrierDelivery{}, propNow)
+			if sa != nil || events != nil || !errors.Is(err, shared.ErrValidation) {
+				t.Fatalf("Assign(%q) = %v, %v, %v; want a validation error", bad, sa, events, err)
+			}
+			m.cov.hit("refused:assign:prefix")
+		}
+	}
+	m.now = m.now.Add(time.Minute)
+	c := m.draw(t)
+	label, want := m.predict(c)
+	sa, events, err := Assign(m.prefix, c.version, c.station, c.reg, c.d, m.now.In(propZone))
+	if want == nil {
+		if err != nil {
+			t.Fatalf("a lawful first assignment failed: %v", err)
+		}
+		m.sa = sa
+		m.accept(t, c, events)
+		return
+	}
+	if sa != nil || events != nil || !errors.Is(err, want) {
+		t.Fatalf("first assignment %s: %v, %v, %v; want %v", label, sa, events, err, want)
+	}
+	m.cov.hit("refused:assign:" + label)
+	m.now = m.now.Add(time.Minute)
+	first := reassignment{version: 1, station: m.w.stations[0], reg: m.w.regions[0]}
+	sa, events, err = Assign(m.prefix, 1, first.station, first.reg, first.d, m.now.In(propZone))
+	if err != nil {
+		t.Fatalf("first assignment: %v", err)
+	}
+	m.sa = sa
+	m.accept(t, first, events)
+}
+
+func runAreaModel(t *testing.T, cov *modelCoverage) {
 	rapid.Check(t, func(t *rapid.T) {
 		w := newAreaWorld(t)
-		prefix := PostalPrefix(rapid.StringMatching(`[A-Z0-9-]{1,16}`).Draw(t, "prefix"))
-		first, events, err := Assign(prefix, 1, w.stations[0], w.regions[0], CarrierDelivery{}, propNow)
-		if err != nil || len(events) != 1 {
-			t.Fatalf("first assignment: %v", err)
-		}
-		m := &areaModel{
-			sa: first, w: w, assignment: 1, station: "ds-1", region: "r1", mode: ModeNetworkRoute, version: 1, now: propNow,
-		}
-		t.Repeat(map[string]func(*rapid.T){"reassign": m.reassign, "": m.check})
+		m := &areaModel{w: w, prefix: PostalPrefix(rapid.StringMatching(`[A-Z0-9-]{1,16}`).Draw(t, "prefix")), now: propNow, cov: cov}
+		m.start(t)
+		cov.repeat(t, map[string]func(*rapid.T){"reassign": m.reassign}, m.check, m.state)
 	})
+}
+
+// TestServiceAreaAssignmentProp drives one postal prefix through a drawn first assignment and random reassignments
+// (stations that are or are not ACTIVE delivery stations, regions that do or do not match, carrier lists lawful or
+// not, versions stale, in range or past the ceiling) against a model: a refused command is refused with the sentinel
+// of the first rule it breaks and changes nothing, an accepted one raises exactly the event the model predicts
+// (payload, version+1, UTC instant) and replaces station, region, mode and carriers together, the assignment version
+// only ever increases, neither the caller's carrier list nor the event's aliases the aggregate's, and the area
+// restores from its snapshot (also re-zoned).
+func TestServiceAreaAssignmentProp(t *testing.T) { runAreaModel(t, nil) }
+
+// TestServiceAreaAssignmentPropCoverage is the generator check of TestServiceAreaAssignmentProp at the default 100
+// checks: both modes were held and every accepted and refused outcome happened at least once.
+func TestServiceAreaAssignmentPropCoverage(t *testing.T) {
+	cov := newModelCoverage()
+	runAreaModel(t, cov)
+	t.Logf("outcomes %v", cov.states)
+	cov.require(t, string(ModeNetworkRoute), string(ModeCarrierHandoff), "ok:"+string(ModeNetworkRoute), "ok:"+string(ModeCarrierHandoff),
+		"refused:version", "refused:station", "refused:stale", "refused:region", "refused:carriers", "refused:handoff",
+		"refused:assign:prefix", "refused:assign:station", "refused:assign:region", "refused:assign:carriers")
 }
 
 var prefixShape = regexp.MustCompile(`^[A-Z0-9-]{1,16}$`)

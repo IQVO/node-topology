@@ -23,3 +23,29 @@ behaviour-preserving) moves both lines into covered blocks and lets the gate ris
 ## Equivalent mutants
 
 None.
+
+## Mutation on every PR (wave 2: model-based tests)
+
+The `mutation-fast` CI job and `make mutation` already loop every domain package
+(`for pkg in ./internal/domain/*/` / `MUTATION_FAST_PKG := ./internal/domain/*/`, one `gremlins unleash` each,
+`|| exit 1`, timeout 30 min), so every class-A package (node, lane, servicearea; see PBT.md "Model-based
+coverage") and the class-B packages region and shared are mutated on every PR. ci.yml, the Makefile and
+`.gremlins.yaml` are unchanged (thresholds stay plain numbers, `efficacy: 99`, `mutant-coverage: 87`); HARNESS.md's
+sensor row, which still said "one aggregate, ~1 min", now names the loop (~4 min on develop's last run).
+
+Measured locally with gremlins v0.6.0, the repo's `.gremlins.yaml`, a private GOCACHE and `go clean -testcache`
+first, one `gremlins unleash ./internal/domain/<pkg>` per package (killed / lived / not covered, efficacy, mutator
+coverage), before = origin/develop, after = this branch:
+
+| Package | Before | After | Gate (99 / 87) |
+| --- | --- | --- | --- |
+| lane | 44 / 0 / 0, 100.00%, 100.00% | 44 / 0 / 0, 100.00%, 100.00% | pass |
+| node | 262 / 0 / 0, 100.00%, 100.00% | 262 / 0 / 0, 100.00%, 100.00% | pass |
+| region | 21 / 0 / 0, 100.00%, 100.00% | 21 / 0 / 0, 100.00%, 100.00% | pass |
+| servicearea | 55 / 0 / 8, 100.00%, 87.30% | 55 / 0 / 8, 100.00%, 87.30% | pass |
+| shared | 31 / 0 / 0, 100.00%, 100.00% | 31 / 0 / 0, 100.00%, 100.00% | pass |
+
+The score was already at its ceiling, so the model-based tests do not move it: they add what gremlins' operator
+mutants cannot express (rule order, event payloads, UTC normalisation, aliasing, use-case publishing), proven by the
+27 hand mutations listed in PBT.md "Findings". servicearea's 8 NOT COVERED mutants are the tagless-switch artefact
+above, unchanged (the rewrite is production code, out of scope here).
