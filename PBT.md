@@ -67,3 +67,5 @@
 
 - Observation (docs, not changed): the `list_nodes` MCP tool, the `find_nodes` A2A skill and the MCP server instructions enumerate six node types (up to AIR_HUB); the seventh, PICKUP_POINT (ADR 0017, in openapi.yaml), is accepted as a filter by every surface. The list-filter fuzz targets pin the accepted behaviour (any of the seven types answers, anything else is validation-failed); the descriptions are the part that is behind.
 - Observation (pinned, not changed): a profile cutoff exactly at the closing minute of a day is accepted (the window is inclusive at both ends); `TestProfileAcceptedIsNormalisedAndIsolatedProp` draws cutoffs on both boundaries and the fuzz invariant checks them, so a change to exclusive bounds fails.
+
+- cloudevents.Decode tolerates member order and numbers beyond float64 inside `data` (harness-template decision 0003): the SDK failed the envelope, dropped the members after `data` or cut `data` short, so a valid event was rejected as not-a-CloudEvent. `cloudevents_order_test.go` pins it.
