@@ -13,7 +13,7 @@ import (
 // node it belongs to. Errors are plain: callers wrap them.
 func checkShape(p OperationalProfile) error {
 	checks := []func(OperationalProfile) error{
-		checkRevision, checkTimezone, checkHours, checkHolidays, checkScalars, checkCap, checkCutoffShape, checkInbound,
+		checkRevision, checkTimezone, checkHours, checkHolidays, checkScalars, checkCap, checkCutoffShape, checkInbound, checkFastAssortment,
 	}
 	for _, check := range checks {
 		if err := check(p); err != nil {
@@ -188,4 +188,12 @@ func checkWindow(c CutoffSlot, days []Weekday, h OperatingHours) error {
 
 func intersects(a, b []Weekday) bool {
 	return slices.ContainsFunc(a, func(d Weekday) bool { return slices.Contains(b, d) })
+}
+
+// checkFastAssortment bounds the optional fast assortment volume (ADR 0021).
+func checkFastAssortment(p OperationalProfile) error {
+	if v := p.FastAssortmentVolumeDm3; v != nil {
+		return checkLimit("fastAssortmentVolumeDm3", *v)
+	}
+	return nil
 }

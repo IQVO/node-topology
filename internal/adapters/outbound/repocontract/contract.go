@@ -54,6 +54,7 @@ func Run(t *testing.T, factory Factory) {
 	}{
 		{"Region", regionCases},
 		{"Node", nodeCases},
+		{"Node (reserve, fast assortment)", reserveNodeCases},
 		{"Lane", laneCases},
 		{"ServiceArea", serviceAreaCases},
 		{"UnitOfWork", unitOfWorkCases},

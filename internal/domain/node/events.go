@@ -52,15 +52,18 @@ type NodeOperationalProfileDeclared struct {
 	ThroughputCap       ThroughputCap
 	SortDwellMinutes    *int
 	// Inbound is nil unless the revision declares inbound limits.
-	Inbound    *InboundLimits
-	DeclaredBy DeclaredBy
+	Inbound *InboundLimits
+	// FastAssortmentVolumeDm3 is nil unless the revision declares a curated
+	// fast assortment volume (ADR 0021).
+	FastAssortmentVolumeDm3 *int
+	DeclaredBy              DeclaredBy
 }
 
 func profileDeclared(h shared.Header, id ID, p OperationalProfile) NodeOperationalProfileDeclared {
 	return NodeOperationalProfileDeclared{
 		Header: h, NodeID: id, ProfileRevision: p.Revision, Timezone: p.Timezone,
 		OperatingHoursByDay: p.OperatingHours, Holidays: p.Holidays, HandlingTimeMinutes: p.HandlingTimeMinutes,
-		Cutoffs: p.Cutoffs, ThroughputCap: p.ThroughputCap, SortDwellMinutes: p.SortDwellMinutes, Inbound: p.Inbound, DeclaredBy: p.DeclaredBy,
+		Cutoffs: p.Cutoffs, ThroughputCap: p.ThroughputCap, SortDwellMinutes: p.SortDwellMinutes, Inbound: p.Inbound, FastAssortmentVolumeDm3: p.FastAssortmentVolumeDm3, DeclaredBy: p.DeclaredBy,
 	}
 }
 

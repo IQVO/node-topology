@@ -77,17 +77,18 @@ type InboundLimits struct {
 
 // OperationalProfile is one revision of a node's declared profile.
 type OperationalProfile struct {
-	ProfileRevision     int                 `json:"profileRevision"`
-	Timezone            string              `json:"timezone"`
-	OperatingHoursByDay map[string]DayHours `json:"operatingHoursByDay"`
-	Holidays            []string            `json:"holidays"`
-	HandlingTimeMinutes int                 `json:"handlingTimeMinutes"`
-	Cutoffs             []CutoffSlot        `json:"cutoffs"`
-	ThroughputCap       ThroughputCap       `json:"throughputCap"`
-	SortDwellMinutes    *int                `json:"sortDwellMinutes,omitempty"`
-	Inbound             *InboundLimits      `json:"inbound,omitempty"`
-	DeclaredBy          string              `json:"declaredBy"`
-	DeclaredAt          time.Time           `json:"declaredAt"`
+	ProfileRevision         int                 `json:"profileRevision"`
+	Timezone                string              `json:"timezone"`
+	OperatingHoursByDay     map[string]DayHours `json:"operatingHoursByDay"`
+	Holidays                []string            `json:"holidays"`
+	HandlingTimeMinutes     int                 `json:"handlingTimeMinutes"`
+	Cutoffs                 []CutoffSlot        `json:"cutoffs"`
+	ThroughputCap           ThroughputCap       `json:"throughputCap"`
+	SortDwellMinutes        *int                `json:"sortDwellMinutes,omitempty"`
+	Inbound                 *InboundLimits      `json:"inbound,omitempty"`
+	FastAssortmentVolumeDm3 *int                `json:"fastAssortmentVolumeDm3,omitempty"`
+	DeclaredBy              string              `json:"declaredBy"`
+	DeclaredAt              time.Time           `json:"declaredAt"`
 }
 
 // Node is a node with its current operational profile.
@@ -207,10 +208,11 @@ func ProfileFrom(p node.OperationalProfile) OperationalProfile {
 		ThroughputCap: ThroughputCap{
 			Value: p.ThroughputCap.Value, TimeUnit: string(p.ThroughputCap.TimeUnit), Unit: p.ThroughputCap.Unit,
 		},
-		SortDwellMinutes: copyInt(p.SortDwellMinutes),
-		Inbound:          inboundFrom(p.Inbound),
-		DeclaredBy:       string(p.DeclaredBy),
-		DeclaredAt:       p.DeclaredAt,
+		SortDwellMinutes:        copyInt(p.SortDwellMinutes),
+		Inbound:                 inboundFrom(p.Inbound),
+		FastAssortmentVolumeDm3: copyInt(p.FastAssortmentVolumeDm3),
+		DeclaredBy:              string(p.DeclaredBy),
+		DeclaredAt:              p.DeclaredAt,
 	}
 }
 

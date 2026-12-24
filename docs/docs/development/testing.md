@@ -18,7 +18,7 @@ The pyramid as it is on this branch: a pure domain under a mutation gate, use ca
 | BDD (godog / Gherkin) | 15 feature files in `features/`, 237 `Scenario` and `Scenario Outline` definitions, run as 363 scenarios (see below) | `make bdd` |
 | Integration (testcontainers) | 20 files with `//go:build integration` holding 56 top-level functions, including the `TestMain` bootstraps | `make integration` |
 | Architecture fitness | 35 top-level tests in 13 files of `internal/architecture` | `make arch-test` |
-| Mutation (gremlins) | efficacy 90, mutant coverage 90 (`.gremlins.yaml`), on every package under `internal/domain/` | `make mutation`, `make mutation-full` |
+| Mutation (gremlins) | efficacy 99, mutant coverage 87 (`.gremlins.yaml`), one run per package under `internal/domain/` | `make mutation`, `make mutation-full` |
 | Spec linting (Spectral) | `apis/openapi.yaml` and `apis/asyncapi.yaml`, `--fail-severity=warn` | CI `api-lint` |
 | Chart tests | `charts/node-topology/tests/render_test.sh` and `test_service_selectors.py` | CI `chart-tests` |
 | Console remote | `web/`: lint, `tsc -b`, vitest, build | CI `web` |
@@ -106,7 +106,11 @@ All files carry `//go:build integration` and boot their own containers through `
 
 ## Mutation testing
 
-`.gremlins.yaml` sets `workers: 1`, `timeout-coefficient: 30` and the thresholds `efficacy: 90` and `mutant-coverage: 90`. Gremlins fails when the measured value is less than or equal to the threshold, so a threshold must sit strictly below what the code achieves. Only the domain is mutated. `mutation-fast` loops over each package under `internal/domain/` on every push and pull request; the scheduled `mutation` job runs `./internal/domain` as a whole and the `drift` job runs `scripts/coverage-quality.py` to flag functions with high line coverage and a surviving mutant. A failing scheduled run opens or refreshes a `harness:red` issue. This page records no measured mutation score, because none was run for it.
+`.gremlins.yaml` sets `workers: 1`, `timeout-coefficient: 30` and the thresholds `efficacy: 99` and `mutant-coverage: 87`. Gremlins fails when the measured value is less than or equal to the threshold, so a threshold must sit strictly below what the code achieves. Only the domain is mutated. `mutation-fast` loops over each package under `internal/domain/` on every push and pull request; the scheduled `mutation` job runs `./internal/domain` as a whole and the `drift` job runs `scripts/coverage-quality.py` to flag functions with high line coverage and a surviving mutant. A failing scheduled run opens or refreshes a `harness:red` issue. The last measurement (2026-11-15, recorded in `.gremlins.yaml`; `MUTATION.md` has the details) is 100 % efficacy in every package (`lane`, `node`, `region`, `servicearea`, `shared`) and 100 % mutator coverage except `servicearea` at 87.30 %, whose 8 not-covered mutants sit on the `case` expressions of a tagless switch that Go's cover profile never attributes to a block.
+
+## Model-based tests
+
+`PBT.md` (section "Model-based coverage") classifies every domain package and lists its property tests, following the fleet rule `.claude/rules/fleet/property-and-fuzz-testing.md`. The model-based rapid tests (`TestNodeLifecycleProp`, `TestLaneLifecycleProp`, `TestServiceAreaAssignmentProp`, `TestServiceModelProp`) each run random command sequences against an independent model and check every return, error, event and invariant, with a `...Coverage` twin that fails when an action never ran. `make prop` runs every property test at 1000 checks per property (only the packages that import rapid). These tests are what the per-PR mutation job measures: `make mutation` and `mutation-fast` run gremlins once per package of the Makefile's `MUTATION_FAST_PKG` (`./internal/domain/*/`).
 
 ## Architecture fitness tests
 

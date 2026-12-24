@@ -100,6 +100,22 @@ func AllowedPairs() []Pair { return slices.Clone(allowedPairs) }
 // destination of type d.
 func PairAllowed(o, d node.Type) bool { return slices.Contains(allowedPairs, Pair{o, d}) }
 
+// ReserveLaneAllowed is the subtype rule beside the pair table (ADR 0022):
+// a FULFILLMENT_CENTER to FULFILLMENT_CENTER lane may open only from a
+// RESERVE origin to a destination that is not RESERVE.
+func ReserveLaneAllowed(origin, destination node.Subtype) bool {
+	return origin == node.SubtypeReserve && destination != node.SubtypeReserve
+}
+
+// endpointsAllowed applies the type pair table, then the reserve rule.
+func endpointsAllowed(origin, destination *node.Node) bool {
+	if PairAllowed(origin.Type(), destination.Type()) {
+		return true
+	}
+	return origin.Type() == node.FulfillmentCenter && destination.Type() == node.FulfillmentCenter &&
+		ReserveLaneAllowed(origin.Subtype(), destination.Subtype())
+}
+
 // Lane is the aggregate root.
 type Lane struct {
 	id          ID
@@ -163,7 +179,7 @@ func Open(in NewLane, origin, destination *node.Node, now time.Time) (*Lane, []s
 	if origin.ID() == destination.ID() {
 		return nil, nil, fmt.Errorf("%w: %s", ErrLaneLoop, origin.ID())
 	}
-	if !PairAllowed(origin.Type(), destination.Type()) {
+	if !endpointsAllowed(origin, destination) {
 		return nil, nil, fmt.Errorf("%w: %s to %s", ErrLaneTypePairNotAllowed, origin.Type(), destination.Type())
 	}
 	for _, end := range []*node.Node{origin, destination} {

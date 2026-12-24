@@ -128,8 +128,12 @@ type ProfileDeclaration struct {
 	SortDwellMinutes *int
 	// Inbound is the optional inbound limits of the node; nil declares none
 	// (ADR 0007).
-	Inbound    *InboundLimits
-	DeclaredBy DeclaredBy
+	Inbound *InboundLimits
+	// FastAssortmentVolumeDm3 is the optional volume, in cubic decimetres,
+	// of the curated fast assortment the node holds forward (ADR 0021). It
+	// is declared only by a FULFILLMENT_CENTER; nil declares none.
+	FastAssortmentVolumeDm3 *int
+	DeclaredBy              DeclaredBy
 }
 
 // OperationalProfile is one immutable, versioned revision of a node's
@@ -160,6 +164,10 @@ func (p OperationalProfile) clone() OperationalProfile {
 		c.SortDwellMinutes = &v
 	}
 	c.Inbound = p.Inbound.clone()
+	if p.FastAssortmentVolumeDm3 != nil {
+		v := *p.FastAssortmentVolumeDm3
+		c.FastAssortmentVolumeDm3 = &v
+	}
 	return c
 }
 

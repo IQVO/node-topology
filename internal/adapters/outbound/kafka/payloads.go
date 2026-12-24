@@ -80,17 +80,18 @@ func inboundData(l *node.InboundLimits) *inboundPayload {
 }
 
 type profileDeclaredPayload struct {
-	NodeID              string                `json:"nodeId"`
-	ProfileRevision     int                   `json:"profileRevision"`
-	Timezone            string                `json:"timezone"`
-	OperatingHoursByDay operatingHoursPayload `json:"operatingHoursByDay"`
-	Holidays            []string              `json:"holidays"`
-	HandlingTimeMinutes int                   `json:"handlingTimeMinutes"`
-	Cutoffs             []cutoffPayload       `json:"cutoffs"`
-	ThroughputCap       throughputPayload     `json:"throughputCap"`
-	SortDwellMinutes    *int                  `json:"sortDwellMinutes,omitempty"`
-	Inbound             *inboundPayload       `json:"inbound,omitempty"`
-	DeclaredBy          string                `json:"declaredBy"`
+	NodeID                  string                `json:"nodeId"`
+	ProfileRevision         int                   `json:"profileRevision"`
+	Timezone                string                `json:"timezone"`
+	OperatingHoursByDay     operatingHoursPayload `json:"operatingHoursByDay"`
+	Holidays                []string              `json:"holidays"`
+	HandlingTimeMinutes     int                   `json:"handlingTimeMinutes"`
+	Cutoffs                 []cutoffPayload       `json:"cutoffs"`
+	ThroughputCap           throughputPayload     `json:"throughputCap"`
+	SortDwellMinutes        *int                  `json:"sortDwellMinutes,omitempty"`
+	Inbound                 *inboundPayload       `json:"inbound,omitempty"`
+	FastAssortmentVolumeDm3 *int                  `json:"fastAssortmentVolumeDm3,omitempty"`
+	DeclaredBy              string                `json:"declaredBy"`
 }
 
 type activatedPayload struct {
@@ -185,7 +186,7 @@ func profileDeclaredData(e node.NodeOperationalProfileDeclared) profileDeclaredP
 		OperatingHoursByDay: operatingHours(e.OperatingHoursByDay), Holidays: nonNil(e.Holidays),
 		HandlingTimeMinutes: e.HandlingTimeMinutes, Cutoffs: cutoffs(e.Cutoffs),
 		ThroughputCap:    throughputPayload{Value: e.ThroughputCap.Value, TimeUnit: string(e.ThroughputCap.TimeUnit), Unit: e.ThroughputCap.Unit},
-		SortDwellMinutes: e.SortDwellMinutes, Inbound: inboundData(e.Inbound), DeclaredBy: string(e.DeclaredBy),
+		SortDwellMinutes: e.SortDwellMinutes, Inbound: inboundData(e.Inbound), FastAssortmentVolumeDm3: e.FastAssortmentVolumeDm3, DeclaredBy: string(e.DeclaredBy),
 	}
 }
 

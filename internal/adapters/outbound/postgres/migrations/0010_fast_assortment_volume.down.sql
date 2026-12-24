@@ -1,0 +1,1 @@
+ALTER TABLE node_profile_revisions DROP COLUMN fast_assortment_volume_dm3;

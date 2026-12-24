@@ -80,6 +80,11 @@ func (n *Node) DeclareProfile(d ProfileDeclaration, now time.Time) ([]shared.Eve
 	if d.Inbound != nil && !n.typ.Capabilities().Inbound {
 		return nil, fmt.Errorf("%w: %s has no INBOUND capability", ErrInboundLimitsNotAllowed, n.typ)
 	}
+	// Same gate shape as above (ADR 0021): only a fulfilment centre holds a
+	// forward fast assortment; refused as a value error (validation-failed).
+	if d.FastAssortmentVolumeDm3 != nil && n.typ != FulfillmentCenter {
+		return nil, shared.Invalid("fastAssortmentVolumeDm3 is declared only by a FULFILLMENT_CENTER, not %s", n.typ)
+	}
 	p, err := NewOperationalProfile(d, now)
 	if err != nil {
 		return nil, err

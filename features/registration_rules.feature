@@ -35,6 +35,7 @@ Feature: Node registration rules from the documentation
       | SUB_SAME_DAY |
       | FRESH        |
       | MICRO        |
+      | RESERVE      |
 
   Scenario Outline: A node type other than the fulfillment center has no subtypes
     When I register a "<type>" node "n-1" with the subtype "SORTABLE" in the region "SP"
