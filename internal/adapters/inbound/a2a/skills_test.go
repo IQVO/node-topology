@@ -500,8 +500,7 @@ func TestWireInfrastructureFailureIsAnInternalProblemWithoutLeakingText(t *testi
 	}
 }
 
-// Each skill runs inside an a2a.skill span carrying its id; a request that is
-// not a skill request has no skill to name and so no span.
+// Each skill runs inside an a2a.skill span carrying its id.
 func TestSkillSpanCarriesTheSkillAttribute(t *testing.T) {
 	recorder := tracetest.NewSpanRecorder()
 	provider := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder))

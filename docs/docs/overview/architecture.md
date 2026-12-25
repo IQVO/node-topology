@@ -23,7 +23,7 @@ description: "Node Topology's hexagonal layout, its three binaries and ports, a 
 | Inbound adapter | `internal/adapters/inbound/http` | chi router for `apis/openapi.yaml`: handlers, RFC 9457 problem mapping (`problems.go`), the `Idempotency-Key` middleware, NUL rejection, `/healthz` and `/readyz`. No auth middleware. |
 | Inbound adapter | `internal/adapters/inbound/mcp` | Six read-only MCP tools over Streamable HTTP; depends on application and domain only. |
 | Inbound adapter | `internal/adapters/inbound/a2a` | The A2A JSON-RPC handler, the Agent Card and two read skills; same dependency rule. |
-| Inbound adapter | `internal/adapters/inbound/requestlog` | The one-line access log with route pattern and trace ids. |
+| Inbound adapter | `internal/adapters/httpobs` | The shared HTTP observability chain and the one-line access log with route pattern and trace ids. |
 | Outbound adapter | `internal/adapters/outbound/postgres` | pgxpool repositories (`MaxConns` 10, `statement_timeout` 5 s), the unit of work (`pgtx`), the outbox repository and drain, trace propagation into outbox headers, embedded migrations. |
 | Outbound adapter | `internal/adapters/outbound/outbox` | The relay loop that drains the outbox to a sink, with the attempt cap. |
 | Outbound adapter | `internal/adapters/outbound/kafka` | `NewWriter` (acks=all, hash balancer, `AllowAutoTopicCreation`), the CloudEvents `Encoder`, `RelaySink` and `BrokerCheck` (the Kafka half of `/readyz`). |

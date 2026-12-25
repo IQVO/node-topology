@@ -67,7 +67,7 @@ internal/
     inbound/http/             chi handlers, problem+json mapping, readiness
     inbound/mcp/              MCP tools (read-only)
     inbound/a2a/              A2A skills (read-only)
-    inbound/requestlog/       request logging middleware
+    httpobs/                  HTTP observability chain and request log
     kafka/cloudevents/        CloudEvents 1.0 codec
     outbound/postgres/        repos, embedded migrations, pgtx UnitOfWork
     outbound/outbox/          transactional outbox + relay with attempt cap
