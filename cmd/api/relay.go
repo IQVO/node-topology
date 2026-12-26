@@ -7,6 +7,7 @@ import (
 
 	outboundkafka "github.com/claudioed/node-topology/internal/adapters/outbound/kafka"
 	outboxrelay "github.com/claudioed/node-topology/internal/adapters/outbound/outbox"
+	"github.com/claudioed/node-topology/internal/application/errdesc"
 )
 
 // worker is a started background loop and the channel closed once it
@@ -34,12 +35,12 @@ func startOutboxRelay(store outboxrelay.Store, cfg config, logger *slog.Logger) 
 		defer close(w.done)
 		defer func() {
 			if err := sink.Close(); err != nil {
-				logger.Error("kafka relay sink close failed", "error", err)
+				logger.Error("kafka relay sink close failed", "error", errdesc.Safe(err))
 			}
 		}()
 		logger.Info("outbox relay running", "interval", cfg.relayInterval, "max_attempts", cfg.maxAttempts, "topic", outboundkafka.TopicEvents)
 		if err := relay.Run(ctx); !errors.Is(err, context.Canceled) {
-			logger.Error("outbox relay stopped", "error", err)
+			logger.Error("outbox relay stopped", "error", errdesc.Safe(err))
 		}
 	}()
 	return w, stop
