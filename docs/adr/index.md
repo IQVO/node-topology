@@ -36,3 +36,4 @@ The *Status* column is copied from each ADR's own `## Status` section.
 | [0020](./0020-every-problem-type-has-a-replay-class.md) | every problem type has a replay class; a retryable refusal is not stored under its Idempotency-Key | Accepted (2026-11-19) |
 | [0021](./0021-fast-assortment-volume.md) | fast assortment volume on the operational profile (dm3, node-declared) | Accepted (2026-12-04) |
 | [0022](./0022-reserve-fulfilment-centres.md) | reserve fulfilment centres: the RESERVE subtype and its transfer lane | Accepted (2026-12-04) |
+| [0023](./0023-fleet-observability-standard-v2.md) | Adopt fleet observability standard v2 | Accepted (2026-12-25) |

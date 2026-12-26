@@ -2,7 +2,6 @@ package postgres
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 
@@ -13,7 +12,7 @@ import (
 
 func unmarshalHeaders(b []byte) ([]outbox.Header, error) {
 	var in []headerDoc
-	if err := json.Unmarshal(b, &in); err != nil {
+	if err := unmarshalStored(b, &in); err != nil {
 		return nil, err
 	}
 	out := make([]outbox.Header, len(in))

@@ -89,7 +89,7 @@ func (p *profileRow) profile() (_ node.OperationalProfile, ok bool, _ error) {
 		return node.OperationalProfile{}, false, err
 	}
 	var holidays []string
-	if err := json.Unmarshal(p.Holidays, &holidays); err != nil {
+	if err := unmarshalStored(p.Holidays, &holidays); err != nil {
 		return node.OperationalProfile{}, false, fmt.Errorf("decode holidays: %w", err)
 	}
 	inbound, err := decodeInbound(p.Inbound)
@@ -137,7 +137,7 @@ func derefInt(i *int) int {
 
 func decodeHours(raw []byte) (node.OperatingHours, error) {
 	var doc map[string]dayHoursDoc
-	if err := json.Unmarshal(raw, &doc); err != nil {
+	if err := unmarshalStored(raw, &doc); err != nil {
 		return nil, fmt.Errorf("decode operating hours: %w", err)
 	}
 	if doc == nil {
@@ -152,7 +152,7 @@ func decodeHours(raw []byte) (node.OperatingHours, error) {
 
 func decodeCutoffs(raw []byte) ([]node.CutoffSlot, error) {
 	var doc []cutoffDoc
-	if err := json.Unmarshal(raw, &doc); err != nil {
+	if err := unmarshalStored(raw, &doc); err != nil {
 		return nil, fmt.Errorf("decode cutoffs: %w", err)
 	}
 	if doc == nil {
@@ -206,7 +206,7 @@ func decodeInbound(raw []byte) (*node.InboundLimits, error) {
 		return nil, nil
 	}
 	var doc inboundDoc
-	if err := json.Unmarshal(raw, &doc); err != nil {
+	if err := unmarshalStored(raw, &doc); err != nil {
 		return nil, fmt.Errorf("decode inbound limits: %w", err)
 	}
 	l := &node.InboundLimits{MaxCartonWeightG: doc.MaxCartonWeightG, AcceptsPallets: doc.AcceptsPallets, RequiresSscc: doc.RequiresSscc}

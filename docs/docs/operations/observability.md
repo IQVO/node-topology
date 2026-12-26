@@ -7,7 +7,7 @@ description: "OpenTelemetry instruments, spans, log fields, exporter variables a
 
 # Observability
 
-The service follows the fleet observability standard ([ADR 0010](/docs/adr/0010-fleet-observability-standard)): traces and metrics leave the pod over OTLP/gRPC to the OpenTelemetry Collector (Jaeger for traces, Prometheus for metrics), and logs are JSON on stdout, shipped by Alloy to Loki. Export never blocks: gRPC exporters connect lazily, so a Collector that is down or absent costs telemetry and nothing else. Source: `internal/adapters/outbound/telemetry/telemetry.go`.
+The service follows the fleet observability standard ([ADR 0010](/docs/adr/0010-fleet-observability-standard), [ADR 0023](/docs/adr/0023-fleet-observability-standard-v2)): traces and metrics leave the pod over OTLP/gRPC to the OpenTelemetry Collector (Jaeger for traces, Prometheus for metrics), and logs are JSON on stdout, shipped by Alloy to Loki. Export never blocks: gRPC exporters connect lazily, so a Collector that is down or absent costs telemetry and nothing else. Source: `internal/adapters/outbound/telemetry/telemetry.go`.
 
 ## Exporter and resource variables
 
@@ -27,6 +27,7 @@ Resource attributes also include `telemetry.sdk.*` and anything in the standard 
 | Instrument | Type | Unit | Attributes | Emitted by |
 | --- | --- | --- | --- | --- |
 | `topology.nodes.registered` | Int64 counter | `{node}` | `outcome` (`registered` or `rejected`); `reason` on rejections | `cmd/api`, scope `github.com/claudioed/node-topology` (`node_metrics.go`) |
+| `pgxpool.*`, `db.client.operation.duration` | various | various | pool and query statistics | all three binaries, `otelpgx` |
 | `http.server.request.duration` | Float64 histogram | `s` | `http.method`, `http.scheme`, `http.route` (bucket bounds 5 ms to 10 s) | all three binaries, through `otelchimetric` |
 | Go runtime metrics (`go.*`: goroutines, memory, GC) | various | various | none of ours | all three binaries, `go.opentelemetry.io/contrib/instrumentation/runtime` |
 
@@ -41,15 +42,18 @@ There is no instrument for the outbox backlog, relay passes or idempotency repla
 | Span | Created by | Attributes |
 | --- | --- | --- |
 | Server span named after the chi route pattern (for example `/nodes/{nodeId}`) | `otelchi` middleware on every router (REST, MCP, A2A), one name per route, never per id | `http.route`, `http.status_code` |
-| `a2a.skill <skill>` | A2A executor (`internal/adapters/inbound/a2a/skills.go`), tracer scope `github.com/claudioed/node-topology/internal/adapters/inbound/a2a` | `a2a.skill`; status `Error` with the problem detail on a failed skill |
+| `mcp.tool <tool>`, `mcp.resource service_area` | MCP receiving middleware (`internal/adapters/inbound/mcp/tracing.go`) | `mcp.tool.name` (`unknown` for an unregistered name); status `Error` on a refused or failed call |
+| `publish <topic>` (producer) | Outbox relay sink (`internal/adapters/outbound/kafka/publish_span.go`), child of the trace stored with the row | `messaging.system`, `messaging.destination.name`, `messaging.message.id` |
+| Query, batch and pool-acquire spans | `otelpgx` on every pgxpool, only under a parent span | statement text, never argument values |
+| `a2a.skill <skill>` | A2A executor (`internal/adapters/inbound/a2a/skills.go`), tracer scope `github.com/claudioed/node-topology/internal/adapters/inbound/a2a` | `a2a.skill`; `unknown` for an unadvertised id; status `Error` with the problem title on a failed or refused request |
 
-Context propagation across Kafka: when a write raises events, the active span context is injected into the outbox row's headers in the same transaction (`internal/adapters/outbound/postgres/outbox_trace.go`), so the relay publishes `traceparent` as an ordinary Kafka header and a consumer can parent its span on the request that enqueued the event. In the quickstart run the broker showed `traceparent:00-0d982318fd784e3ffdd2ba0e6338dc7c-...-01` next to `content-type:application/cloudevents+json; charset=UTF-8`.
+Context propagation across Kafka: when a write raises events, the active span context is injected into the outbox row's headers in the same transaction (`internal/adapters/outbound/postgres/outbox_trace.go`), and the relay publishes it under a producer span, so the `traceparent` Kafka header keeps the request's trace id and names that span. In the quickstart run the broker showed `traceparent:00-0d982318fd784e3ffdd2ba0e6338dc7c-...-01` next to `content-type:application/cloudevents+json; charset=UTF-8`.
 
 ## Logs
 
-JSON on stdout through `slog`; the handler is wrapped so a record written with a span-carrying context also carries `trace_id` and `span_id`. Records written without a span (start-up, shutdown, relay) carry neither. `LOG_LEVEL` sets the threshold.
+JSON on stdout through `slog`; the handler is wrapped so a record written with a span-carrying context also carries `trace_id` and `span_id`. Records written without a span (start-up, shutdown) carry neither; a relay failure line carries the trace of the row that failed. `LOG_LEVEL` sets the threshold.
 
-Access log, one line per request (`internal/adapters/inbound/requestlog/requestlog.go`; `/healthz` and `/readyz` are skipped), captured from a real run:
+Access log, one line per request (`internal/adapters/httpobs/requestlog.go`; `/healthz` and `/readyz` are skipped), captured from a real run:
 
 ```json
 {"time":"2026-10-31T20:36:17.266576-03:00","level":"WARN","msg":"http request","method":"PUT","route":"/nodes/{nodeId}/operational-profile","status":409,"duration_ms":12,"bytes":251,"request_id":"claudioeds-MacBook-Pro.local/54CKeMtyC6-000038","trace_id":"a8c301bf57fa23cc52d6fc73451e627d","span_id":"7d0feedf61226b92"}

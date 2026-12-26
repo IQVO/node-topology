@@ -129,7 +129,7 @@ func (r *Relay) logAttemptCap(ctx context.Context, err error) {
 	if r.maxAttempts == 0 || !errors.As(err, &sf) || sf.Attempts < r.maxAttempts {
 		return
 	}
-	r.logger.ErrorContext(ctx, AttemptCapReachedMsg,
+	r.logger.ErrorContext(failureContext(ctx, err), AttemptCapReachedMsg,
 		"outbox_id", sf.RowID, "topic", sf.Message.Topic, "event_type", sanitizeLog(sf.Message.EventType),
 		"key", sanitizeLog(string(sf.Message.Key)), "attempts", sf.Attempts, "max_attempts", r.maxAttempts, "error", sanitizeErr(sf.Err))
 }
@@ -147,7 +147,7 @@ func (r *Relay) Run(ctx context.Context) error {
 		}
 		n, err := r.RelayOnce(ctx)
 		if err != nil && !errors.Is(err, context.Canceled) {
-			r.logger.ErrorContext(ctx, "outbox relay pass failed", "error", sanitizeErr(err))
+			r.logger.ErrorContext(failureContext(ctx, err), "outbox relay pass failed", "error", sanitizeErr(err))
 		}
 		if n == r.batchSize && err == nil {
 			continue

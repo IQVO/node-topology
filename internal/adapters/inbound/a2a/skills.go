@@ -62,20 +62,33 @@ type findNodesArgs struct {
 // mapped to one answer.
 func answer(ctx context.Context, deps Deps, ec *a2asrv.ExecutorContext) a2a.Event {
 	req, problem := parseSkillRequest(ec)
+
+	// The skill id is client-chosen: only an advertised one may name the span.
+	skill := spanSkill(req.Skill)
+	ctx, span := otel.Tracer(tracerName).Start(ctx, "a2a.skill "+skill)
+	defer span.End()
+	span.SetAttributes(attribute.String("a2a.skill", skill))
+
 	if problem != nil {
+		span.SetStatus(codes.Error, problem.Title)
 		return reply(ec, envelope{Problem: problem}, problem.summary())
 	}
-
-	ctx, span := otel.Tracer(tracerName).Start(ctx, "a2a.skill "+req.Skill)
-	defer span.End()
-	span.SetAttributes(attribute.String("a2a.skill", req.Skill))
-
 	dto, problem := run(ctx, deps, req)
 	if problem != nil {
-		span.SetStatus(codes.Error, problem.Detail)
+		// The title, never the detail: the detail can quote the request.
+		span.SetStatus(codes.Error, problem.Title)
 		return reply(ec, envelope{Skill: req.Skill, Problem: problem}, problem.summary())
 	}
 	return reply(ec, envelope{Skill: req.Skill, Data: dto}, dto.summary)
+}
+
+// spanSkill bounds the skill id used in telemetry to the advertised ones.
+func spanSkill(id string) string {
+	switch id {
+	case skillServingStation, skillFindNodes:
+		return id
+	}
+	return "unknown"
 }
 
 // run dispatches one validated request to its skill.
@@ -186,11 +199,11 @@ func (d Deps) servingStation(ctx context.Context, rawArgs json.RawMessage) (serv
 	}
 	area, err := d.ResolveServiceArea.Execute(ctx, servicearea.PostalPrefix(args.PostalPrefix))
 	if err != nil {
-		return servingStation{}, problemFromUseCase(err)
+		return servingStation{}, problemFromUseCase(ctx, err)
 	}
 	station, err := d.GetNode.Execute(ctx, node.ID(area.DeliveryStationNodeID))
 	if err != nil {
-		return servingStation{}, problemFromUseCase(err)
+		return servingStation{}, problemFromUseCase(ctx, err)
 	}
 	return toServingStation(area, station), nil
 }
@@ -209,7 +222,7 @@ func (d Deps) findNodes(ctx context.Context, rawArgs json.RawMessage) (nodeList,
 		Type: node.Type(args.Type), RegionID: region.ID(args.RegionID), Status: node.Status(args.Status),
 	})
 	if err != nil {
-		return nodeList{}, problemFromUseCase(err)
+		return nodeList{}, problemFromUseCase(ctx, err)
 	}
 	out := make([]nodeView, 0, len(nodes))
 	for _, n := range nodes {
@@ -225,14 +238,14 @@ func (d Deps) findNodes(ctx context.Context, rawArgs json.RawMessage) (nodeList,
 // a repository miss and value validation of the filters. Anything else is an
 // internal failure, still answered as a problem (500) whose detail never
 // leaks the internal message; it is logged instead.
-func problemFromUseCase(err error) *problem {
+func problemFromUseCase(ctx context.Context, err error) *problem {
 	switch {
 	case errors.Is(err, ports.ErrNotFound):
 		return &problem{Type: "not-found", Title: "Resource not found", Status: 404, Detail: err.Error()}
 	case errors.Is(err, shared.ErrValidation):
 		return &problem{Type: "validation-failed", Title: "Validation failed", Status: 422, Detail: err.Error()}
 	default:
-		slog.Error("a2a skill failed", "error", logReplacer.Replace(err.Error()))
+		slog.ErrorContext(ctx, "a2a skill failed", "error", logReplacer.Replace(err.Error()))
 		return &problem{Type: "internal-error", Title: "Internal server error", Status: 500, Detail: "an unexpected error occurred"}
 	}
 }
