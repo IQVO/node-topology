@@ -48,6 +48,8 @@ Page map (paths under `https://iqvo.github.io/node-topology/docs/`):
 - **Lanes**: open and close directed GROUND / AIR connections between ACTIVE nodes.
 - **Service areas**: assign a postal prefix to an ACTIVE delivery station.
 - **Regions**: define and read the partitions of the network.
+- **Disruptions**: declare, revise and end a weather, strike, closure or other disruption over nodes, lanes and regions, with a span and an expected
+  delay. It changes no node or lane ([ADR 0024](docs/adr/0024-disruption-declarations.md)).
 - Every change publishes a CloudEvents 1.0 event through a transactional outbox. The service consumes no Kafka topic and calls no other service.
 
 Aggregates, invariants and every assumption the model left open: [docs/adr/0002](docs/adr/0002-aggregates-and-invariants.md).
@@ -87,14 +89,15 @@ imports an outer layer or an adapter reaches sideways into its sibling.
 ## Domain events
 
 Contract: [`apis/asyncapi.yaml`](apis/asyncapi.yaml), catalogue in [ADR 0004](docs/adr/0004-cloudevents-envelope-and-type-catalogue.md).
-All ten events go to `retailnetwork.node-topology.events`, CloudEvents 1.0
+All fourteen events go to `retailnetwork.node-topology.events`, CloudEvents 1.0
 structured JSON (`source` `/retailnetwork/node-topology`, `dataschema`
 `urn:retailnetwork:node-topology:events:<EventName>:v1`), type
 `com.retailnetwork.logistics.node-topology.<entity>.<Event>` (`node`, `lane`,
-`servicearea`, `region`), `subject` and Kafka key = aggregate id:
+`servicearea`, `region`, `disruption`), `subject` and Kafka key = aggregate id:
 `NodeRegistered`, `NodeOperationalProfileDeclared`, `NodeActivated`,
 `NodeSuspended`, `NodeRetired`, `LaneOpened`, `LaneClosed`, `LaneCostDeclared`,
-`ServiceAreaAssigned`, `RegionDefined`. Delivery is at-least-once with a
+`LaneEmissionDeclared`, `ServiceAreaAssigned`, `RegionDefined`,
+`DisruptionDeclared`, `DisruptionRevised`, `DisruptionEnded`. Delivery is at-least-once with a
 stable event id ([ADR 0005](docs/adr/0005-outbox-relay-and-attempt-cap.md)).
 Nothing is consumed (ADR 0003); downstream consumers include
 `delivery-promise`, `order-sourcing`, `vendor-connectivity` and
@@ -145,7 +148,7 @@ values render the env.
 Contract: [`apis/openapi.yaml`](apis/openapi.yaml). No authentication. Errors are RFC 9457 `application/problem+json` (`type` is a slug such as
 `not-found`, `illegal-transition`, `concurrent-update`, `validation-failed`, `stale-profile-revision`).
 Every state-changing request (each POST, and the two PUTs that append) needs an `Idempotency-Key` header (1-128 printable ASCII characters, one per logical
-submit). The key is global: a repeat of the same request replays the first response for 24 hours with `Idempotency-Replayed: true` when that response is final for the request (a 2xx, or a refusal that is a function of the request alone); a refusal that depends on state another request can change (`not-found`, `illegal-transition`, `concurrent-update`, `incomplete-operational-profile`, `serving-station-not-allowed`, `lane-endpoint-not-active`, `duplicate-lane`, `not-a-delivery-station`, `handoff-node-not-usable`, `unknown-region`) is not stored: the key is released and a retry under it runs again (ADR 0020); the same key with another
+submit). The key is global: a repeat of the same request replays the first response for 24 hours with `Idempotency-Replayed: true` when that response is final for the request (a 2xx, or a refusal that is a function of the request alone); a refusal that depends on state another request can change (`not-found`, `illegal-transition`, `concurrent-update`, `incomplete-operational-profile`, `serving-station-not-allowed`, `lane-endpoint-not-active`, `duplicate-lane`, `not-a-delivery-station`, `handoff-node-not-usable`, `unknown-region`, `unknown-scope-node`, `unknown-scope-lane`) is not stored: the key is released and a retry under it runs again (ADR 0020); the same key with another
 method, path or body is `409 idempotency-key-reused`; a missing or malformed key is `400 idempotency-key-required` / `idempotency-key-invalid`. The three
 collections (`GET /nodes`, `GET /lanes`, `GET /regions`) are keyset-paginated: `limit` (1-500, default 100) and an opaque `cursor`, answering
 `{"items":[...],"nextCursor":"..."}` (`nextCursor` absent on the last page); an undeclared query parameter is `400 unknown-query-parameter`
@@ -159,13 +162,14 @@ collections (`GET /nodes`, `GET /lanes`, `GET /regions`) are keyset-paginated: `
 | `POST /lanes`, `GET /lanes?origin=&destination=`, `POST /lanes/{laneId}/closures`, `POST /lanes/{laneId}/cost-declarations` | lanes |
 | `PUT /service-areas/{postalPrefix}`, `GET /service-areas/{postalPrefix}` | assign, resolve |
 | `POST /regions`, `GET /regions`, `GET /regions/{regionId}` | regions |
+| `POST /disruptions`, `POST /disruptions/{disruptionId}/revisions`, `/endings`, `GET /disruptions`, `GET /disruptions/{disruptionId}` | disruptions |
 | `GET /healthz`, `GET /readyz` | liveness, readiness |
 
 ### MCP server (read-only)
 
 [ADR 0008](docs/adr/0008-mcp-server-adoption.md). `cmd/mcp` is a second, read-only deployable over the SAME read use cases as the REST adapter, served over
 Streamable HTTP (`/mcp`, official Go SDK) with an open `/healthz`. No auth (fleet decision), no Kafka, no outbox — it can never write. Tools: `get_node`,
-`list_nodes(type?, regionId?, status?)`, `list_lanes(origin?, destination?)`, `resolve_service_area(postalPrefix)`, `get_region`, `list_regions`; tool errors
+`list_nodes(type?, regionId?, status?)`, `list_lanes(origin?, destination?)`, `resolve_service_area(postalPrefix)`, `get_region`, `list_regions`, `get_disruption`, `list_disruptions`; tool errors
 carry the REST problem slug (`not-found`, `validation-failed`). Every tool and both A2A skills declare authority `L1` (`_meta` `com.warehouse/authority` /
 tag `authority:L1`, Agentic Standard v2), the transport is stateless (2026-07-28 `server/discover` plus legacy `initialize`), and the surface carries one
 resource (`warehouse://node-topology/service-areas/{postalPrefix}`) and one prompt (`resolve_delivery_coverage`) — [ADR 0013](docs/adr/0013-agent-authority-levels-and-complete-mcp-surface.md).

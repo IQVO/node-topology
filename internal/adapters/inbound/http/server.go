@@ -12,6 +12,7 @@ import (
 	"github.com/claudioed/node-topology/internal/adapters/httpobs"
 	"github.com/claudioed/node-topology/internal/application/usecases"
 	"github.com/claudioed/node-topology/internal/application/views"
+	"github.com/claudioed/node-topology/internal/domain/disruption"
 	"github.com/claudioed/node-topology/internal/domain/lane"
 	"github.com/claudioed/node-topology/internal/domain/node"
 	"github.com/claudioed/node-topology/internal/domain/region"
@@ -70,6 +71,25 @@ type (
 	}
 )
 
+// DisruptionRoutes are the use cases of the /disruptions routes (ADR 0024).
+type DisruptionRoutes struct {
+	DeclareDisruption interface {
+		Execute(context.Context, usecases.DeclareDisruptionCommand) (views.Disruption, error)
+	}
+	ReviseDisruption interface {
+		Execute(context.Context, usecases.ReviseDisruptionCommand) (views.Disruption, error)
+	}
+	EndDisruption interface {
+		Execute(context.Context, disruption.ID) (views.Disruption, error)
+	}
+	GetDisruption interface {
+		Execute(context.Context, disruption.ID) (views.Disruption, error)
+	}
+	ListDisruptions interface {
+		Execute(context.Context, usecases.ListDisruptionsQuery) ([]views.Disruption, error)
+	}
+}
+
 // Server holds everything the router needs; cmd/api fills every field.
 type Server struct {
 	RegisterNode        registerNode
@@ -89,6 +109,7 @@ type Server struct {
 	DefineRegion        defineRegion
 	GetRegion           getRegion
 	ListRegions         listRegions
+	Disruptions         DisruptionRoutes
 
 	// Idempotency guards every state-changing route; it is mandatory.
 	Idempotency Idempotency
@@ -141,6 +162,7 @@ func NewRouter(s *Server) (http.Handler, error) {
 	s.mountLanes(r)
 	s.mountServiceAreas(r)
 	s.mountRegions(r)
+	s.mountDisruptions(r)
 	return r, nil
 }
 

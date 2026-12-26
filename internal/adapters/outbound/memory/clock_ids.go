@@ -5,6 +5,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/claudioed/node-topology/internal/domain/disruption"
 	"github.com/claudioed/node-topology/internal/domain/lane"
 	"github.com/claudioed/node-topology/internal/domain/node"
 	"github.com/claudioed/node-topology/internal/domain/region"
@@ -45,6 +46,15 @@ func (c *Clock) Advance(d time.Duration) {
 type SequentialIDs struct {
 	mu                    sync.Mutex
 	nodes, lanes, regions int
+	disruptions           int
+}
+
+// NewDisruptionID returns the next disruption id.
+func (g *SequentialIDs) NewDisruptionID() disruption.ID {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.disruptions++
+	return disruption.ID(fmt.Sprintf("disruption-%d", g.disruptions))
 }
 
 // NewNodeID returns the next node id.

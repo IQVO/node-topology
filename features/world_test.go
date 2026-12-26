@@ -8,6 +8,7 @@ import (
 
 	"github.com/claudioed/node-topology/internal/adapters/outbound/memory"
 	"github.com/claudioed/node-topology/internal/application/usecases"
+	"github.com/claudioed/node-topology/internal/domain/disruption"
 	"github.com/claudioed/node-topology/internal/domain/lane"
 	"github.com/claudioed/node-topology/internal/domain/node"
 	"github.com/claudioed/node-topology/internal/domain/region"
@@ -26,6 +27,9 @@ type world struct {
 	regions map[string]region.ID
 	nodes   map[string]node.ID
 	lanes   map[string]lane.ID
+
+	// disruption is the disruption the scenario last declared.
+	disruption disruption.ID
 
 	lastErr       error
 	outboxBefore  int
@@ -49,7 +53,8 @@ func (w *world) reset() {
 	w.store = s
 	w.deps = usecases.Deps{
 		Nodes: s.Nodes(), Lanes: s.Lanes(), ServiceAreas: s.ServiceAreas(), Regions: s.Regions(),
-		Outbox: s.Outbox(), UoW: s.UnitOfWork(), Clock: memory.NewClock(bddNow), IDs: &memory.SequentialIDs{},
+		Disruptions: s.Disruptions(),
+		Outbox:      s.Outbox(), UoW: s.UnitOfWork(), Clock: memory.NewClock(bddNow), IDs: &memory.SequentialIDs{},
 	}
 	w.regions, w.nodes, w.lanes = map[string]region.ID{}, map[string]node.ID{}, map[string]lane.ID{}
 	w.lastErr, w.outboxBefore, w.countsBefore, w.commandWasRun = nil, 0, memory.Counts{}, false

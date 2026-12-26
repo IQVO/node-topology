@@ -131,6 +131,8 @@ func buildDeps(ctx context.Context, logger *slog.Logger, databaseURL, migrations
 		ResolveServiceArea: usecases.NewResolveServiceArea(postgres.NewServiceAreaRepo(pool)),
 		GetRegion:          usecases.NewGetRegion(postgres.NewRegionRepo(pool)),
 		ListRegions:        usecases.NewListRegions(postgres.NewRegionRepo(pool)),
+		GetDisruption:      usecases.NewGetDisruption(postgres.NewDisruptionRepo(pool)),
+		ListDisruptions:    usecases.NewListDisruptions(postgres.NewDisruptionRepo(pool)),
 	}, pool.Close, nil
 }
 

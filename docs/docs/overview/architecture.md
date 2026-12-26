@@ -17,6 +17,7 @@ description: "Node Topology's hexagonal layout, its three binaries and ports, a 
 | Domain | `internal/domain/lane` | `Lane` aggregate, the allowed type pairs (`allowedPairs`), events `LaneOpened`, `LaneClosed`. |
 | Domain | `internal/domain/servicearea` | `ServiceArea` aggregate keyed by `PostalPrefix`, event `ServiceAreaAssigned`. |
 | Domain | `internal/domain/region` | `Region` aggregate, event `RegionDefined`. |
+| Domain | `internal/domain/disruption` | `Disruption` aggregate, events `DisruptionDeclared`, `DisruptionRevised`, `DisruptionEnded`. |
 | Domain | `internal/domain/shared` | Event header, the shared errors (`ErrValidation`, `ErrIllegalTransition`, `ErrInvalidSnapshot`), id and text validators. |
 | Application | `internal/application/usecases` | One use case per operation of `apis/openapi.yaml` (see [Use cases](/docs/ddd/use-cases)); `writer.go` holds the shared unit-of-work shape and the one-retry rule on `ErrConcurrentUpdate`; `register_metrics.go` records `topology.nodes.registered`. |
 | Application | `internal/application/ports`, `repository`, `outbox`, `views` | The OUT ports (`NodeRepository`, `LaneRepository`, `ServiceAreaRepository`, `RegionRepository`, `EventOutbox`, `UnitOfWork`, `Clock`, `IDGenerator`, `NodeMetrics`), query filters, the already-encoded outbox `Message` and the read views. `ports` holds only interfaces. |
@@ -100,6 +101,7 @@ One Postgres database, owned by the context and migrated by all three binaries o
 | `node_profile_revisions` | One immutable row per node and revision (append-only, enforced by a trigger); the optional `inbound` JSONB column was added in migration 0003. |
 | `lanes` | The Lane aggregate; a partial unique index allows one `OPEN` lane per origin, destination and mode. |
 | `service_areas` | One row per postal prefix with the current station, region and `assignment_version`. |
+| `disruptions` | One row per declared disruption; the scope as three id arrays (migration 0011). |
 | `outbox_events` | The transactional outbox: the already-encoded CloudEvent, topic, key, headers, `attempts`, `last_error` and `published_at`. |
 | `idempotency_keys` | Stored answers of keyed writes, primary key (`route`, `key`), purged after 24 h. |
 

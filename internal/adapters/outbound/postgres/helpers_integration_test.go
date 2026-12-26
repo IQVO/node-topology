@@ -47,7 +47,8 @@ func fixtureOver(pool *pgxpool.Pool, enc outbox.Encoder) repocontract.Fixture {
 	return repocontract.Fixture{
 		Nodes: postgres.NewNodeRepo(pool), Lanes: postgres.NewLaneRepo(pool),
 		ServiceAreas: postgres.NewServiceAreaRepo(pool), Regions: postgres.NewRegionRepo(pool),
-		Outbox: postgres.NewOutboxRepo(pool, enc), UoW: postgres.NewUnitOfWork(pool),
+		Disruptions: postgres.NewDisruptionRepo(pool),
+		Outbox:      postgres.NewOutboxRepo(pool, enc), UoW: postgres.NewUnitOfWork(pool),
 		OutboxCount: func(ctx context.Context) (int, error) {
 			var n int
 			err := pool.QueryRow(ctx, `SELECT count(*) FROM outbox_events`).Scan(&n)

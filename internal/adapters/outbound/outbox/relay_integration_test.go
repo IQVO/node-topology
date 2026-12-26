@@ -19,6 +19,7 @@ import (
 	"github.com/claudioed/node-topology/internal/adapters/outbound/postgres"
 	"github.com/claudioed/node-topology/internal/adapters/outbound/repocontract"
 	"github.com/claudioed/node-topology/internal/application/usecases"
+	"github.com/claudioed/node-topology/internal/domain/disruption"
 	"github.com/claudioed/node-topology/internal/domain/node"
 	"github.com/claudioed/node-topology/internal/domain/region"
 	"github.com/claudioed/node-topology/internal/testing/kafkatest"
@@ -50,13 +51,14 @@ func newBench(t *testing.T) bench {
 	pool := pgtest.NewPool(t)
 	return bench{pool: pool, deps: usecases.Deps{
 		Nodes: postgres.NewNodeRepo(pool), Lanes: postgres.NewLaneRepo(pool), ServiceAreas: postgres.NewServiceAreaRepo(pool),
-		Regions: postgres.NewRegionRepo(pool), Outbox: postgres.NewOutboxRepo(pool, outboundkafka.NewEncoder()),
+		Regions: postgres.NewRegionRepo(pool), Disruptions: postgres.NewDisruptionRepo(pool), Outbox: postgres.NewOutboxRepo(pool, outboundkafka.NewEncoder()),
 		UoW: postgres.NewUnitOfWork(pool), Clock: clock.System{}, IDs: ids.UUID{},
 	}}
 }
 
-// run writes the four events: RegionDefined, NodeRegistered,
-// NodeOperationalProfileDeclared, NodeActivated, and returns the node id.
+// run writes five events: RegionDefined, NodeRegistered,
+// NodeOperationalProfileDeclared, NodeActivated, DisruptionDeclared, and returns
+// the node id.
 func (b bench) run(t *testing.T) node.ID {
 	t.Helper()
 	ctx := context.Background()
@@ -78,6 +80,15 @@ func (b bench) run(t *testing.T) node.ID {
 	}
 	if _, err := usecases.NewActivateNode(b.deps).Execute(ctx, id); err != nil {
 		t.Fatalf("activate: %v", err)
+	}
+	if _, err := usecases.NewDeclareDisruption(b.deps).Execute(ctx, usecases.DeclareDisruptionCommand{
+		Kind: disruption.KindStrike,
+		Forecast: disruption.Forecast{
+			Scope:    disruption.Scope{NodeIDs: []node.ID{id}},
+			StartsAt: repocontract.Now, EndsAt: repocontract.Now.Add(time.Hour), ExpectedDelayMinutes: 60,
+		},
+	}); err != nil {
+		t.Fatalf("declare disruption: %v", err)
 	}
 	return id
 }
@@ -110,14 +121,14 @@ func TestRelayPublishesTheOutboxRowsAsExactlyTheCloudEvents(t *testing.T) {
 		rows = append(rows, r)
 	}
 	dbRows.Close()
-	if len(rows) != 4 {
-		t.Fatalf("outbox holds %d rows, want 4", len(rows))
+	if len(rows) != 5 {
+		t.Fatalf("outbox holds %d rows, want 5", len(rows))
 	}
 
 	startRelay(t, b)
-	got := kafkatest.ReadN(t, eventsTopic, 4, 90*time.Second)
+	got := kafkatest.ReadN(t, eventsTopic, 5, 90*time.Second)
 
-	wantTypes := []string{"region.RegionDefined", "node.NodeRegistered", "node.NodeOperationalProfileDeclared", "node.NodeActivated"}
+	wantTypes := []string{"region.RegionDefined", "node.NodeRegistered", "node.NodeOperationalProfileDeclared", "node.NodeActivated", "disruption.DisruptionDeclared"}
 	for i, msg := range got {
 		e, err := cloudevents.Decode(msg.Value)
 		if err != nil {
@@ -137,8 +148,8 @@ func TestRelayPublishesTheOutboxRowsAsExactlyTheCloudEvents(t *testing.T) {
 	}
 	assertActivated(t, got[3].Value, nodeID)
 	waitAllPublished(t, b.pool)
-	if n := kafkatest.Count(t, eventsTopic); n != 4 {
-		t.Fatalf("the topic holds %d messages, want exactly 4 (no duplicate publication)", n)
+	if n := kafkatest.Count(t, eventsTopic); n != 5 {
+		t.Fatalf("the topic holds %d messages, want exactly 5 (no duplicate publication)", n)
 	}
 }
 

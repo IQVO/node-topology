@@ -11,6 +11,7 @@ import (
 	"net/http"
 
 	"github.com/claudioed/node-topology/internal/application/ports"
+	"github.com/claudioed/node-topology/internal/domain/disruption"
 	"github.com/claudioed/node-topology/internal/domain/lane"
 	"github.com/claudioed/node-topology/internal/domain/node"
 	"github.com/claudioed/node-topology/internal/domain/region"
@@ -130,6 +131,11 @@ var problemCatalogue = []struct {
 	// Region.
 	{region.ErrRegionCodeTaken, problem{http.StatusConflict, "region-code-taken", "A region with this code exists"}, replayFinal},
 	{region.ErrUnknownRegion, problem{http.StatusUnprocessableEntity, "unknown-region", "The region does not exist"}, replayRetryable},
+	// Disruption.
+	{disruption.ErrUnknownScopeNode, problem{http.StatusUnprocessableEntity, "unknown-scope-node", "A node of the scope does not exist"}, replayRetryable},
+	{disruption.ErrUnknownScopeLane, problem{http.StatusUnprocessableEntity, "unknown-scope-lane", "A lane of the scope does not exist"}, replayRetryable},
+	{disruption.ErrDisruptionEnded, problem{http.StatusConflict, "disruption-ended", "The disruption has ended"}, replayFinal},
+	{disruption.ErrStaleDisruptionRevision, problem{http.StatusConflict, "stale-disruption-revision", "The revision is not newer than the current one"}, replayFinal},
 	// Any value-object rule.
 	{shared.ErrValidation, problem{http.StatusUnprocessableEntity, "validation-failed", "Validation failed"}, replayFinal},
 }

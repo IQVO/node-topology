@@ -21,6 +21,7 @@ type Fixture struct {
 	Lanes        ports.LaneRepository
 	ServiceAreas ports.ServiceAreaRepository
 	Regions      ports.RegionRepository
+	Disruptions  ports.DisruptionRepository
 	Outbox       ports.EventOutbox
 	UoW          ports.UnitOfWork
 	// OutboxCount returns how many events are stored in the outbox. Nil skips
@@ -57,6 +58,7 @@ func Run(t *testing.T, factory Factory) {
 		{"Node (reserve, fast assortment)", reserveNodeCases},
 		{"Lane", laneCases},
 		{"ServiceArea", serviceAreaCases},
+		{"Disruption", disruptionCases},
 		{"UnitOfWork", unitOfWorkCases},
 	}
 	for _, g := range groups {

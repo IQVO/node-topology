@@ -155,6 +155,8 @@ func TestStateless_ToolsListCarriesAuthorityMeta(t *testing.T) {
 		"resolve_service_area": "L1",
 		"get_region":           "L1",
 		"list_regions":         "L1",
+		"get_disruption":       "L1",
+		"list_disruptions":     "L1",
 	}
 	got := map[string]string{}
 	for _, raw := range tools {
