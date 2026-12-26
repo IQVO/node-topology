@@ -10,6 +10,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/claudioed/node-topology/internal/adapters/httpobs"
+	"github.com/claudioed/node-topology/internal/application/errdesc"
 	"github.com/claudioed/node-topology/internal/application/usecases"
 	"github.com/claudioed/node-topology/internal/application/views"
 	"github.com/claudioed/node-topology/internal/domain/disruption"
@@ -180,10 +181,19 @@ func recoverer(next http.Handler) http.Handler {
 				if p == http.ErrAbortHandler { //nolint:errorlint // the sentinel is compared by identity on purpose
 					panic(p)
 				}
-				slog.ErrorContext(r.Context(), "panic in handler", "panic", logReplacer.Replace(fmt.Sprint(p)), "method", sanitizeLog(r.Method), "path", sanitizeLog(r.URL.Path))
+				slog.ErrorContext(r.Context(), "panic in handler", "panic", logReplacer.Replace(panicText(p)), "method", sanitizeLog(r.Method), "path", sanitizeLog(r.URL.Path))
 				writeProblem(w, r, internalProblem, "an unexpected error occurred")
 			}
 		}()
 		next.ServeHTTP(w, r)
 	})
+}
+
+// panicText is the text of a recovered value; an error is described without the
+// values it quotes.
+func panicText(p any) string {
+	if err, ok := p.(error); ok {
+		return errdesc.Safe(err)
+	}
+	return fmt.Sprint(p)
 }
