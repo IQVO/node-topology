@@ -19,6 +19,7 @@ import (
 	"context"
 	"sync"
 
+	"github.com/claudioed/node-topology/internal/domain/disruption"
 	"github.com/claudioed/node-topology/internal/domain/lane"
 	"github.com/claudioed/node-topology/internal/domain/node"
 	"github.com/claudioed/node-topology/internal/domain/region"
@@ -35,6 +36,8 @@ type Store struct {
 	areas    map[servicearea.PostalPrefix]servicearea.Snapshot
 	regions  map[region.ID]region.Snapshot
 	outbox   []shared.Event
+
+	disruptions map[disruption.ID]disruption.Snapshot
 }
 
 // NewStore returns an empty store.
@@ -45,6 +48,8 @@ func NewStore() *Store {
 		lanes:    map[lane.ID]lane.Snapshot{},
 		areas:    map[servicearea.PostalPrefix]servicearea.Snapshot{},
 		regions:  map[region.ID]region.Snapshot{},
+
+		disruptions: map[disruption.ID]disruption.Snapshot{},
 	}
 }
 
@@ -57,6 +62,8 @@ type state struct {
 	areas    map[servicearea.PostalPrefix]servicearea.Snapshot
 	regions  map[region.ID]region.Snapshot
 	outbox   []shared.Event
+
+	disruptions map[disruption.ID]disruption.Snapshot
 }
 
 func cloneMap[K comparable, V any](m map[K]V) map[K]V {
@@ -72,11 +79,14 @@ func (s *Store) capture() state {
 		nodes: cloneMap(s.nodes), profiles: cloneMap(s.profiles), lanes: cloneMap(s.lanes),
 		areas: cloneMap(s.areas), regions: cloneMap(s.regions),
 		outbox: append([]shared.Event(nil), s.outbox...),
+
+		disruptions: cloneMap(s.disruptions),
 	}
 }
 
 func (s *Store) restore(st state) {
 	s.nodes, s.profiles, s.lanes, s.areas, s.regions, s.outbox = st.nodes, st.profiles, st.lanes, st.areas, st.regions, st.outbox
+	s.disruptions = st.disruptions
 }
 
 // txKey marks a ctx that carries the open unit of work of one store.
@@ -104,6 +114,9 @@ func (s *Store) ServiceAreas() *ServiceAreaRepository { return &ServiceAreaRepos
 // Regions returns the RegionRepository double.
 func (s *Store) Regions() *RegionRepository { return &RegionRepository{s} }
 
+// Disruptions returns the DisruptionRepository double.
+func (s *Store) Disruptions() *DisruptionRepository { return &DisruptionRepository{s} }
+
 // Outbox returns the EventOutbox double.
 func (s *Store) Outbox() *Outbox { return &Outbox{s} }
 
@@ -112,7 +125,7 @@ func (s *Store) UnitOfWork() *UnitOfWork { return &UnitOfWork{s} }
 
 // Counts is how many rows each table of the store holds.
 type Counts struct {
-	Nodes, ProfileRevisions, Lanes, ServiceAreas, Regions, OutboxEvents int
+	Nodes, ProfileRevisions, Lanes, ServiceAreas, Regions, OutboxEvents, Disruptions int
 	// VersionSum is the sum of every aggregate version: any saved change moves it.
 	VersionSum int64
 }
@@ -140,8 +153,12 @@ func (s *Store) Counts() Counts {
 	for _, r := range s.regions {
 		versions += r.Version
 	}
+	for _, d := range s.disruptions {
+		versions += d.Version
+	}
 	return Counts{
 		VersionSum: versions, Nodes: len(s.nodes), ProfileRevisions: revisions, Lanes: len(s.lanes),
 		ServiceAreas: len(s.areas), Regions: len(s.regions), OutboxEvents: len(s.outbox),
+		Disruptions: len(s.disruptions),
 	}
 }

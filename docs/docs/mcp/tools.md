@@ -2,7 +2,7 @@
 id: tools
 title: MCP tools
 sidebar_label: MCP tools
-description: "The six read-only MCP tools of Node Topology: input fields, outputs, annotations and error behaviour."
+description: "The eight read-only MCP tools of Node Topology: input fields, outputs, annotations and error behaviour."
 ---
 
 # MCP tools
@@ -23,6 +23,8 @@ Every tool carries the same annotations: `readOnlyHint: true`, `idempotentHint: 
 | `resolve_service_area` | read-only | L1 | `postalPrefix` (string, required, matched exactly) | one service area |
 | `get_region` | read-only | L1 | `regionId` (string, required) | one region |
 | `list_regions` | read-only | L1 | none | `{regions: [...]}` |
+| `get_disruption` | read-only | L1 | `disruptionId` (string, required) | one disruption |
+| `list_disruptions` | read-only | L1 | none | `{disruptions: [...]}` |
 
 ## Tools
 
@@ -49,6 +51,14 @@ Reads one region by id: `regionId`, `code`, `name`. An unknown id fails with `no
 ### `list_regions`
 
 Lists every region by id ascending. Regions are few and not paginated; none defined is an empty list. The output is wrapped as `{regions}` so structured content is always an object.
+
+### `get_disruption`
+
+Reads one declared disruption by id: `disruptionId`, `kind`, `scope{nodeIds, laneIds, regionIds}`, `startsAt`, `endsAt`, `expectedDelayMinutes`, `note`, `state` (`DECLARED` or `ENDED`), `revision`, `declaredAt` and `endedAt`. A `DECLARED` disruption past its `endsAt` has no effect. An unknown id fails with `not-found`.
+
+### `list_disruptions`
+
+Lists every disruption, declared and ended, by id ascending, wrapped as `{disruptions}`; not paginated.
 
 ## Errors
 

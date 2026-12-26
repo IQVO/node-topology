@@ -2,7 +2,7 @@
 id: domain-events
 title: Domain Events
 sidebar_label: Domain Events
-description: "The ten CloudEvents types Node Topology publishes, their payloads, producing commands and consumers; it consumes no event."
+description: "The fourteen CloudEvents types Node Topology publishes, their payloads, producing commands and consumers; it consumes no event."
 ---
 
 # Domain Events
@@ -50,6 +50,9 @@ Source: `internal/adapters/kafka/cloudevents/cloudevents.go`,
 | `LaneCostDeclared` | `com.retailnetwork.logistics.node-topology.lane.LaneCostDeclared` | `laneId` | `DeclareLaneCost` | `order-sourcing` |
 | `ServiceAreaAssigned` | `com.retailnetwork.logistics.node-topology.servicearea.ServiceAreaAssigned` | `postalPrefix` | `AssignServiceArea` | `delivery-promise`, `order-sourcing`, `last-mile-delivery` |
 | `RegionDefined` | `com.retailnetwork.logistics.node-topology.region.RegionDefined` | `regionId` | `DefineRegion` | `delivery-promise`, `order-sourcing` |
+| `DisruptionDeclared` | `com.retailnetwork.logistics.node-topology.disruption.DisruptionDeclared` | `disruptionId` | `DeclareDisruption` | none yet ([ADR 0024](/docs/adr/0024-disruption-declarations)) |
+| `DisruptionRevised` | `com.retailnetwork.logistics.node-topology.disruption.DisruptionRevised` | `disruptionId` | `ReviseDisruption` | none yet |
+| `DisruptionEnded` | `com.retailnetwork.logistics.node-topology.disruption.DisruptionEnded` | `disruptionId` | `EndDisruption` | none yet |
 
 The consumer column is the network model's subscriber list
 (see [Integration](/docs/ecosystem/integration#subscribers-and-what-they-use));

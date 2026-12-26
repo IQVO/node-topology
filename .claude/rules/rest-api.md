@@ -26,6 +26,8 @@ registered in `internal/adapters/inbound/http/handlers_nodes.go` and
 - `POST /regions` -> `DefineRegion` (201)
 - `GET /regions` -> `ListRegions` (paged `{items,nextCursor}`, `cursor` / `limit`)
 - `GET /regions/{regionId}` -> `GetRegion`
+- `POST /disruptions` -> `DeclareDisruption` (201), `GET /disruptions` (paged) and `GET /disruptions/{disruptionId}`
+- `POST /disruptions/{disruptionId}/revisions` -> `ReviseDisruption`, `/endings` -> `EndDisruption` (routes in `handlers_disruptions.go`)
 - `GET /healthz` (liveness), `GET /readyz` (readiness): not business operations.
 
 ## Conventions

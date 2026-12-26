@@ -1,0 +1,70 @@
+---
+id: declare-disruption
+title: "Declare a disruption (DeclareDisruption)"
+description: "Declares that part of the network is expected to run late between startsAt and endsAt, and publishes DisruptionDeclared. No node or lane changes status: a hard stop is still a node suspension or a lane closure. The span ends by itself at endsAt, with no event."
+sidebar_label: "Declare a disruption (DeclareDisruption)"
+hide_title: true
+hide_table_of_contents: true
+api: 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
+sidebar_class_name: "post api-method"
+info_path: docs/api-reference/rest/node-topology-api
+custom_edit_url: null
+hide_send_button: true
+---
+
+import MethodEndpoint from "@theme/ApiExplorer/MethodEndpoint";
+import ParamsDetails from "@theme/ParamsDetails";
+import RequestSchema from "@theme/RequestSchema";
+import StatusCodes from "@theme/StatusCodes";
+import OperationTabs from "@theme/OperationTabs";
+import TabItem from "@theme/TabItem";
+import Heading from "@theme/Heading";
+import Translate from "@docusaurus/Translate";
+
+<Heading
+  as={"h1"}
+  className={"openapi__heading"}
+  children={"Declare a disruption (DeclareDisruption)"}
+>
+</Heading>
+
+<MethodEndpoint
+  method={"post"}
+  path={"/disruptions"}
+  context={"endpoint"}
+>
+  
+</MethodEndpoint>
+
+
+
+Declares that part of the network is expected to run late between startsAt and endsAt, and publishes DisruptionDeclared. No node or lane changes status: a hard stop is still a node suspension or a lane closure. The span ends by itself at endsAt, with no event.
+
+<Heading
+  id={"request"}
+  as={"h2"}
+  className={"openapi-tabs__heading"}
+>
+  <Translate id="theme.openapi.request.title">Request</Translate>
+</Heading>
+
+<ParamsDetails
+  {...require("./declare-disruption.ParamsDetails.json")}
+>
+  
+</ParamsDetails>
+
+<RequestSchema
+  {...require("./declare-disruption.RequestSchema.json")}
+>
+  
+</RequestSchema>
+
+<StatusCodes
+  {...require("./declare-disruption.StatusCodes.json")}
+>
+  
+</StatusCodes>
+
+
+      

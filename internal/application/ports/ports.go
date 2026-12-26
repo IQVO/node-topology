@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/claudioed/node-topology/internal/application/repository"
+	"github.com/claudioed/node-topology/internal/domain/disruption"
 	"github.com/claudioed/node-topology/internal/domain/lane"
 	"github.com/claudioed/node-topology/internal/domain/node"
 	"github.com/claudioed/node-topology/internal/domain/region"
@@ -90,6 +91,18 @@ type RegionRepository interface {
 	Save(ctx context.Context, r *region.Region) error
 }
 
+// DisruptionRepository persists Disruption aggregates.
+type DisruptionRepository interface {
+	// Get returns the disruption, or ErrNotFound.
+	Get(ctx context.Context, id disruption.ID) (*disruption.Disruption, error)
+	// List returns the disruptions, DECLARED and ENDED, ordered by id
+	// ascending; none is an empty list.
+	List(ctx context.Context, filter repository.DisruptionFilter) ([]*disruption.Disruption, error)
+	// Save persists the disruption under the concurrency rule of the package
+	// comment.
+	Save(ctx context.Context, d *disruption.Disruption) error
+}
+
 // EventOutbox is the write side of the transactional outbox. Called with the
 // ctx handed to UnitOfWork.Do it joins the SAME transaction as the aggregate
 // Save calls, so the aggregates and their raised events commit or roll back
@@ -125,6 +138,7 @@ type IDGenerator interface {
 	NewNodeID() node.ID
 	NewLaneID() lane.ID
 	NewRegionID() region.ID
+	NewDisruptionID() disruption.ID
 }
 
 // NodeMetrics records the business outcome of every node registration (Tier 2

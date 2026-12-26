@@ -7,7 +7,7 @@ paths:
 
 # Cross-service integration events (Kafka)
 
-node-topology PUBLISHES ten integration events to
+node-topology PUBLISHES fourteen integration events to
 `retailnetwork.node-topology.events` and CONSUMES nothing (no consumer, no
 consumer group, no inbox table, no `*_CONSUMER_GROUP` variable; ADR 0003). The
 topic `retailnetwork.node-topology.analytics` is unused: no event is
@@ -66,6 +66,9 @@ aggregate id; `dataschema` is `urn:retailnetwork:node-topology:events:<Event>:v1
 | `com.retailnetwork.logistics.node-topology.lane.LaneClosed` | laneId |
 | `com.retailnetwork.logistics.node-topology.servicearea.ServiceAreaAssigned` | postalPrefix |
 | `com.retailnetwork.logistics.node-topology.region.RegionDefined` | regionId |
+| `com.retailnetwork.logistics.node-topology.disruption.DisruptionDeclared` | disruptionId |
+| `com.retailnetwork.logistics.node-topology.disruption.DisruptionRevised` | disruptionId |
+| `com.retailnetwork.logistics.node-topology.disruption.DisruptionEnded` | disruptionId |
 
 ### Consumed types
 

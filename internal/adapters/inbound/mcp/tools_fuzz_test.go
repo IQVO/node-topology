@@ -14,7 +14,7 @@ import (
 	"github.com/claudioed/node-topology/internal/domain/region"
 )
 
-var fuzzTools = []string{"get_node", "list_nodes", "list_lanes", "resolve_service_area", "get_region", "list_regions", "no_such_tool"}
+var fuzzTools = []string{"get_node", "list_nodes", "list_lanes", "resolve_service_area", "get_region", "list_regions", "get_disruption", "list_disruptions", "no_such_tool"}
 
 // FuzzToolCallRawArguments: any JSON arguments to any tool name never panic the server and never poison the session: a
 // well-formed call afterwards still answers from the seeded world.

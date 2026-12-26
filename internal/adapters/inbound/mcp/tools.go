@@ -14,7 +14,8 @@ import (
 // Deps is everything the MCP tools need, injected by the composition root.
 // It carries the SAME read use cases the REST adapter exposes (GET /nodes,
 // GET /nodes/{nodeId}, GET /lanes, GET /service-areas/{postalPrefix},
-// GET /regions, GET /regions/{regionId}); the adapter never constructs an
+// GET /regions, GET /regions/{regionId}, GET /disruptions,
+// GET /disruptions/{disruptionId}); the adapter never constructs an
 // outbound adapter itself, and it holds no write use case at all
 // (docs/adr/0008).
 type Deps struct {
@@ -24,6 +25,8 @@ type Deps struct {
 	ResolveServiceArea *usecases.ResolveServiceArea
 	GetRegion          *usecases.GetRegion
 	ListRegions        *usecases.ListRegions
+	GetDisruption      *usecases.GetDisruption
+	ListDisruptions    *usecases.ListDisruptions
 }
 
 // --- inputs -------------------------------------------------------------------
@@ -121,7 +124,7 @@ func (d Deps) listRegions(ctx context.Context, _ struct{}) (regionsListView, err
 
 // --- registry -----------------------------------------------------------------
 
-// registerTools adds the six read-only tools, one per read GET of
+// registerTools adds the eight read-only tools, one per read GET of
 // apis/openapi.yaml. Every tool is annotated read-only, idempotent and
 // closed-world; TestToolSurface pins the set and fails the build on any
 // write-verb name (docs/adr/0008).
@@ -186,6 +189,8 @@ func (d Deps) registerTools(server *mcp.Server) {
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true, IdempotentHint: true, OpenWorldHint: &closedWorld},
 		Meta:        authorityMeta(authorityL1),
 	}, d.listRegions)
+
+	d.registerDisruptionTools(server)
 }
 
 // addTool registers one tool. A handler error is returned to the SDK as the

@@ -124,7 +124,7 @@ func payloadFor(ev shared.Event) (any, error) {
 	case region.RegionDefined:
 		return regionPayload{RegionID: string(e.RegionID), Code: e.Code, Name: e.Name}, nil
 	default:
-		return nil, fmt.Errorf("kafka encoder: %T is not a published event", ev)
+		return disruptionData(ev)
 	}
 }
 

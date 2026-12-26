@@ -148,6 +148,46 @@ const sidebar: SidebarsConfig = {
         },
       ],
     },
+    {
+      type: "category",
+      label: "Disruptions",
+      link: {
+        type: "doc",
+        id: "api-reference/rest/disruptions",
+      },
+      items: [
+        {
+          type: "doc",
+          id: "api-reference/rest/declare-disruption",
+          label: "Declare a disruption (DeclareDisruption)",
+          className: "api-method post",
+        },
+        {
+          type: "doc",
+          id: "api-reference/rest/list-disruptions",
+          label: "List disruptions (ListDisruptions)",
+          className: "api-method get",
+        },
+        {
+          type: "doc",
+          id: "api-reference/rest/get-disruption",
+          label: "Get a disruption (GetDisruption)",
+          className: "api-method get",
+        },
+        {
+          type: "doc",
+          id: "api-reference/rest/revise-disruption",
+          label: "Revise a disruption (ReviseDisruption)",
+          className: "api-method post",
+        },
+        {
+          type: "doc",
+          id: "api-reference/rest/end-disruption",
+          label: "End a disruption (EndDisruption)",
+          className: "api-method post",
+        },
+      ],
+    },
   ],
 };
 

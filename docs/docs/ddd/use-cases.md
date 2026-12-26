@@ -2,12 +2,12 @@
 id: use-cases
 title: Use Cases
 sidebar_label: Use Cases
-description: "Every application use case of Node Topology: ten commands and six reads, with trigger, inputs, invariants, errors and the events they raise."
+description: "Every application use case of Node Topology: its commands and reads, with trigger, inputs, invariants, errors and the events they raise."
 ---
 
 # Use Cases
 
-One use case per operation of `apis/openapi.yaml`, in `internal/application/usecases`. Ten commands change state and each raises exactly one event; six reads (`GetNode`, `ListNodes`, `ListLanes`, `ResolveServiceArea`, `GetRegion`, `ListRegions`) change nothing. No use case is driven by Kafka: the context consumes no event. Payloads are on the [event catalogue](/docs/api-reference/events), the step-by-step flows on [Sequence diagrams](/docs/ddd/sequence-diagrams).
+One use case per operation of `apis/openapi.yaml`, in `internal/application/usecases`. Every command changes state and raises exactly one event (the disruption rules are in [ADR 0024](/docs/adr/0024-disruption-declarations)); the reads (`GetNode`, `ListNodes`, `ListLanes`, `ResolveServiceArea`, `GetRegion`, `ListRegions`) change nothing. No use case is driven by Kafka: the context consumes no event. Payloads are on the [event catalogue](/docs/api-reference/events), the step-by-step flows on [Sequence diagrams](/docs/ddd/sequence-diagrams).
 
 ## How every command commits
 
@@ -41,6 +41,9 @@ A `ErrConcurrentUpdate` at step 2 reruns the whole attempt once on fresh state (
 | `DeclareLaneCost` | planner | `POST /lanes/{laneId}/cost-declarations` | `LaneCostDeclared` |
 | `AssignServiceArea` | planner, in bulk at network redesign | `PUT /service-areas/{postalPrefix}` | `ServiceAreaAssigned` |
 | `DefineRegion` | planner | `POST /regions` | `RegionDefined` |
+| `DeclareDisruption` | planner or agent | `POST /disruptions` | `DisruptionDeclared` |
+| `ReviseDisruption` | planner or agent | `POST /disruptions/{disruptionId}/revisions` | `DisruptionRevised` |
+| `EndDisruption` | planner or agent | `POST /disruptions/{disruptionId}/endings` | `DisruptionEnded` |
 
 ## RegisterNode
 
@@ -139,3 +142,4 @@ Source: `usecases/queries.go`. Reads load through the repositories and return `v
 | `ListLanes` | `GET /lanes?origin=&destination=`, MCP `list_lanes` | Open and closed lanes, by id ascending. |
 | `ResolveServiceArea` | `GET /service-areas/{postalPrefix}`, MCP `resolve_service_area`, A2A `serving_station` | The current assignment; an unassigned prefix is `not-found`. |
 | `GetRegion`, `ListRegions` | `GET /regions/{regionId}`, `GET /regions`, MCP `get_region`, `list_regions` | Regions by id ascending, keyset-paginated. |
+| `GetDisruption`, `ListDisruptions` | `GET /disruptions/{disruptionId}`, `GET /disruptions`, MCP `get_disruption`, `list_disruptions` | Declared and ended disruptions by id ascending, keyset-paginated on REST. |

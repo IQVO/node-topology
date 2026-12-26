@@ -20,6 +20,7 @@ const (
 	pkLanes        = "lanes_pkey"
 	pkServiceAreas = "service_areas_pkey"
 	pkRegions      = "regions_pkey"
+	pkDisruptions  = "disruptions_pkey"
 	uqVendorRef    = "nodes_vendor_ref_key"
 	uqOneOpenLane  = "lanes_one_open_key"
 	uqRegionCode   = "regions_code_key"
@@ -48,7 +49,7 @@ func translateWrite(err error, what string, typed map[string]error) error {
 			return e
 		}
 		switch name {
-		case pkNodes, pkRevisions, pkLanes, pkServiceAreas, pkRegions:
+		case pkNodes, pkRevisions, pkLanes, pkServiceAreas, pkRegions, pkDisruptions:
 			return fmt.Errorf("%w: %s already stored", ports.ErrConcurrentUpdate, what)
 		}
 	}

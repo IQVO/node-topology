@@ -46,4 +46,5 @@ func initializeScenario(sc *godog.ScenarioContext) {
 	registerOutcomeSteps(sc, w)
 	registerHTTPSteps(sc, w)
 	registerRulesSteps(sc, w)
+	registerDisruptionSteps(sc, w)
 }

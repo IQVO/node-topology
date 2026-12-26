@@ -214,4 +214,58 @@ interactions:
       criticality: best-effort
       onFailure: outbox-retry
 
+  # --- DeclareDisruption
+  - id: declare-disruption-publish-disruption-declared
+    technology: event.publish
+    operation:
+      asset: node-topology/asyncapi
+      id: publishNodeTopologyEvents
+      effect: write
+      event: { channel: retailnetwork.node-topology.events, type: com.retailnetwork.logistics.node-topology.disruption.DisruptionDeclared }
+    business:
+      capability: topology.disruption
+      process: disruption-declaration
+      useCase: DeclareDisruption
+      triggers:
+        - { kind: api, via: rest, ref: declareDisruption, actor: human:network-planner }
+      purpose: Announce that nodes, lanes or regions are expected to run late for a span of time, with the expected delay.
+      criticality: best-effort
+      onFailure: outbox-retry
+
+  # --- ReviseDisruption
+  - id: revise-disruption-publish-disruption-revised
+    technology: event.publish
+    operation:
+      asset: node-topology/asyncapi
+      id: publishNodeTopologyEvents
+      effect: write
+      event: { channel: retailnetwork.node-topology.events, type: com.retailnetwork.logistics.node-topology.disruption.DisruptionRevised }
+    business:
+      capability: topology.disruption
+      process: disruption-declaration
+      useCase: ReviseDisruption
+      triggers:
+        - { kind: api, via: rest, ref: reviseDisruption, actor: human:network-planner }
+      purpose: Replace the scope, span and expected delay of a disruption under a higher revision.
+      criticality: best-effort
+      onFailure: outbox-retry
+
+  # --- EndDisruption
+  - id: end-disruption-publish-disruption-ended
+    technology: event.publish
+    operation:
+      asset: node-topology/asyncapi
+      id: publishNodeTopologyEvents
+      effect: write
+      event: { channel: retailnetwork.node-topology.events, type: com.retailnetwork.logistics.node-topology.disruption.DisruptionEnded }
+    business:
+      capability: topology.disruption
+      process: disruption-declaration
+      useCase: EndDisruption
+      triggers:
+        - { kind: api, via: rest, ref: endDisruption, actor: human:network-planner }
+      purpose: Announce that a disruption no longer has effect.
+      criticality: best-effort
+      onFailure: outbox-retry
+
 subscriptions: []

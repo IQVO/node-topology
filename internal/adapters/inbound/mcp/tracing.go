@@ -17,6 +17,7 @@ const tracerName = "github.com/claudioed/node-topology/internal/adapters/inbound
 var spanTools = map[string]bool{
 	"get_node": true, "list_nodes": true, "list_lanes": true,
 	"resolve_service_area": true, "get_region": true, "list_regions": true,
+	"get_disruption": true, "list_disruptions": true,
 }
 
 // traceCalls opens one span per tools/call and resources/read, including the

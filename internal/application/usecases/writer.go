@@ -25,6 +25,7 @@ type Deps struct {
 	Lanes        ports.LaneRepository
 	ServiceAreas ports.ServiceAreaRepository
 	Regions      ports.RegionRepository
+	Disruptions  ports.DisruptionRepository
 	Outbox       ports.EventOutbox
 	UoW          ports.UnitOfWork
 	Clock        ports.Clock

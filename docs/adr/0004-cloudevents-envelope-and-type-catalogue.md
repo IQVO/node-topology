@@ -51,6 +51,9 @@ type: com.retailnetwork.logistics.node-topology.lane.LaneCostDeclared stream: ev
 type: com.retailnetwork.logistics.node-topology.lane.LaneEmissionDeclared stream: events
 type: com.retailnetwork.logistics.node-topology.servicearea.ServiceAreaAssigned stream: events
 type: com.retailnetwork.logistics.node-topology.region.RegionDefined stream: events
+type: com.retailnetwork.logistics.node-topology.disruption.DisruptionDeclared stream: events
+type: com.retailnetwork.logistics.node-topology.disruption.DisruptionRevised stream: events
+type: com.retailnetwork.logistics.node-topology.disruption.DisruptionEnded stream: events
 ```
 
 | Event | Subject / key | Raised when | `data` |
@@ -66,6 +69,9 @@ type: com.retailnetwork.logistics.node-topology.region.RegionDefined stream: eve
 | `LaneEmissionDeclared` | `laneId` | DeclareLaneEmission is saved (every declaration, ADR 0018) | `{laneId, gCo2ePerUnit, declaredAt}` |
 | `ServiceAreaAssigned` | `postalPrefix` | each saved assignment version | `{postalPrefix, deliveryStationNodeId, regionId, assignmentVersion, deliveryMode?, carriers?}` |
 | `RegionDefined` | `regionId` | DefineRegion is saved | `{regionId, code, name}` |
+| `DisruptionDeclared` | `disruptionId` | DeclareDisruption is saved (ADR 0024) | `{disruptionId, revision, kind, nodeIds, laneIds, regionIds, startsAt, endsAt, expectedDelayMinutes}` |
+| `DisruptionRevised` | `disruptionId` | ReviseDisruption is saved | as `DisruptionDeclared` |
+| `DisruptionEnded` | `disruptionId` | EndDisruption is saved | `{disruptionId, revision, endedAt}` |
 
 Payload rules:
 

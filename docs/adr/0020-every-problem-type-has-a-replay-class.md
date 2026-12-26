@@ -129,13 +129,19 @@ region's code, or a service area's version downwards; a node's status moves only
 | `not-a-delivery-station` | RETRYABLE | 409 | `ServiceArea.assign` (`servicearea.go` 107-109): the station must be an ACTIVE delivery station; its status changes |
 | `handoff-node-not-usable` | RETRYABLE | 409 | `checkHandoffs` (`carriers.go` 118-131): each handoff node must be ACTIVE; its status changes |
 | `unknown-region` | RETRYABLE | 422 | `node.Register` (`node.go` 129-131) with the region `optionalRegion` loaded (`writer.go` 131-138), and `ServiceArea.assign` (`servicearea.go` 113-115): a referenced fact that is not known yet; no foreign key is checked when the region is named (J9) |
+| `disruption-ended` | FINAL | 409 | `Disruption.Revise` / `End` (ADR 0024): ENDED is terminal and a disruption is never deleted |
+| `stale-disruption-revision` | FINAL | 409 | `Disruption.Revise` (ADR 0024): the revision number only increases |
+| `unknown-scope-node` | RETRYABLE | 422 | the disruption scope names a node this database does not hold yet (ADR 0024), the shape of `unknown-region` (J9) |
+| `unknown-scope-lane` | RETRYABLE | 422 | the disruption scope names a lane this database does not hold yet (ADR 0024), the shape of `unknown-region` (J9) |
+
+The last four rows were added with ADR 0024.
 
 Problems the capture never holds (not catalogue entries, never stored): `idempotency-key-required` and
 `idempotency-key-invalid` (400) and `idempotency-key-reused` (409) are written by the middleware itself, before or instead
 of the handler (`keyFrom`, `replay`); `internal-error` (500) and `dependency-unavailable` (503, `/readyz`) are 5xx;
 `method-not-allowed`, the route `not-found` (a path outside the router, or a NUL in the path, `rejectNUL`) and
-`invalid-limit`, `invalid-cursor` and `unknown-query-parameter` belong to routes that are not keyed. 28 distinct slugs in
-26 catalogue entries and 3 adapter errors: 18 FINAL, 10 RETRYABLE, 0 OUTCOME.
+`invalid-limit`, `invalid-cursor` and `unknown-query-parameter` belong to routes that are not keyed. 32 distinct slugs:
+20 FINAL, 12 RETRYABLE, 0 OUTCOME.
 
 ### Judgement calls
 
