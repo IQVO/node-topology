@@ -117,7 +117,8 @@ func postgresAdapters(pool *pgxpool.Pool) adapters {
 	return adapters{pool: pool, outbox: outbox, deps: usecases.Deps{
 		Nodes: postgres.NewNodeRepo(pool), Lanes: postgres.NewLaneRepo(pool),
 		ServiceAreas: postgres.NewServiceAreaRepo(pool), Regions: postgres.NewRegionRepo(pool),
-		Outbox: outbox, UoW: postgres.NewUnitOfWork(pool), Clock: clock.System{}, IDs: ids.UUID{},
+		Disruptions: postgres.NewDisruptionRepo(pool),
+		Outbox:      outbox, UoW: postgres.NewUnitOfWork(pool), Clock: clock.System{}, IDs: ids.UUID{},
 	}}
 }
 
@@ -141,12 +142,19 @@ func buildServer(ad adapters, readiness *inboundhttp.Readiness, logger *slog.Log
 		AssignServiceArea:   usecases.NewAssignServiceArea(d),
 		ResolveServiceArea:  usecases.NewResolveServiceArea(d.ServiceAreas),
 		DefineRegion:        usecases.NewDefineRegion(d),
-		GetRegion:           usecases.NewGetRegion(d.Regions),
-		ListRegions:         usecases.NewListRegions(d.Regions),
-		Idempotency:         inboundhttp.RequireIdempotencyKey(ad.pool, pgtx.With),
-		Readiness:           readiness,
-		Logger:              logger,
-		ServiceName:         serviceName,
+		Disruptions: inboundhttp.DisruptionRoutes{
+			DeclareDisruption: usecases.NewDeclareDisruption(d),
+			ReviseDisruption:  usecases.NewReviseDisruption(d),
+			EndDisruption:     usecases.NewEndDisruption(d),
+			GetDisruption:     usecases.NewGetDisruption(d.Disruptions),
+			ListDisruptions:   usecases.NewListDisruptions(d.Disruptions),
+		},
+		GetRegion:   usecases.NewGetRegion(d.Regions),
+		ListRegions: usecases.NewListRegions(d.Regions),
+		Idempotency: inboundhttp.RequireIdempotencyKey(ad.pool, pgtx.With),
+		Readiness:   readiness,
+		Logger:      logger,
+		ServiceName: serviceName,
 	}
 }
 

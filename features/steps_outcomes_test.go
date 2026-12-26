@@ -9,6 +9,7 @@ import (
 	"github.com/cucumber/godog"
 
 	"github.com/claudioed/node-topology/internal/application/ports"
+	"github.com/claudioed/node-topology/internal/domain/disruption"
 	"github.com/claudioed/node-topology/internal/domain/lane"
 	"github.com/claudioed/node-topology/internal/domain/node"
 	"github.com/claudioed/node-topology/internal/domain/region"
@@ -44,6 +45,10 @@ var problems = map[string]error{
 	"pickup-point-postal-code-not-labellable": node.ErrPointPrefixNotLabellable,
 	"region-code-taken":                       region.ErrRegionCodeTaken,
 	"unknown-region":                          region.ErrUnknownRegion,
+	"unknown-scope-node":                      disruption.ErrUnknownScopeNode,
+	"unknown-scope-lane":                      disruption.ErrUnknownScopeLane,
+	"disruption-ended":                        disruption.ErrDisruptionEnded,
+	"stale-disruption-revision":               disruption.ErrStaleDisruptionRevision,
 }
 
 func registerOutcomeSteps(sc *godog.ScenarioContext, w *world) {

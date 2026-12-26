@@ -41,6 +41,7 @@ import (
 	inboundmcp "github.com/claudioed/node-topology/internal/adapters/inbound/mcp"
 	"github.com/claudioed/node-topology/internal/adapters/outbound/postgres"
 	"github.com/claudioed/node-topology/internal/adapters/outbound/telemetry"
+	"github.com/claudioed/node-topology/internal/application/errdesc"
 	"github.com/claudioed/node-topology/internal/application/usecases"
 	"github.com/claudioed/node-topology/internal/bootretry"
 )
@@ -54,7 +55,7 @@ var errNoDatabase = errors.New("DATABASE_URL is required: this context runs on r
 
 func main() {
 	if err := run(); err != nil {
-		slog.Error("mcp server exited with error", "error", err)
+		slog.Error("mcp server exited with error", "error", errdesc.Safe(err))
 		os.Exit(1)
 	}
 }
@@ -131,6 +132,8 @@ func buildDeps(ctx context.Context, logger *slog.Logger, databaseURL, migrations
 		ResolveServiceArea: usecases.NewResolveServiceArea(postgres.NewServiceAreaRepo(pool)),
 		GetRegion:          usecases.NewGetRegion(postgres.NewRegionRepo(pool)),
 		ListRegions:        usecases.NewListRegions(postgres.NewRegionRepo(pool)),
+		GetDisruption:      usecases.NewGetDisruption(postgres.NewDisruptionRepo(pool)),
+		ListDisruptions:    usecases.NewListDisruptions(postgres.NewDisruptionRepo(pool)),
 	}, pool.Close, nil
 }
 

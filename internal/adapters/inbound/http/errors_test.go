@@ -15,6 +15,7 @@ import (
 	"github.com/claudioed/node-topology/internal/application/ports"
 	"github.com/claudioed/node-topology/internal/application/usecases"
 	"github.com/claudioed/node-topology/internal/application/views"
+	"github.com/claudioed/node-topology/internal/domain/disruption"
 	"github.com/claudioed/node-topology/internal/domain/lane"
 	"github.com/claudioed/node-topology/internal/domain/node"
 	"github.com/claudioed/node-topology/internal/domain/region"
@@ -142,6 +143,10 @@ var catalogue = []struct {
 	{servicearea.ErrStaleAssignmentVersion, 409, "stale-assignment-version"},
 	{region.ErrRegionCodeTaken, 409, "region-code-taken"},
 	{region.ErrUnknownRegion, 422, "unknown-region"},
+	{disruption.ErrUnknownScopeNode, 422, "unknown-scope-node"},
+	{disruption.ErrUnknownScopeLane, 422, "unknown-scope-lane"},
+	{disruption.ErrDisruptionEnded, 409, "disruption-ended"},
+	{disruption.ErrStaleDisruptionRevision, 409, "stale-disruption-revision"},
 }
 
 // TestEveryOperationMapsEveryError sends every operation to a server whose use
@@ -197,6 +202,8 @@ func TestEveryModelErrHasItsOwnKebabSlug(t *testing.T) {
 		"ErrLaneLoop": lane.ErrLaneLoop, "ErrLaneTypePairNotAllowed": lane.ErrLaneTypePairNotAllowed,
 		"ErrNotADeliveryStation": servicearea.ErrNotADeliveryStation, "ErrStaleAssignmentVersion": servicearea.ErrStaleAssignmentVersion,
 		"ErrRegionCodeTaken": region.ErrRegionCodeTaken, "ErrUnknownRegion": region.ErrUnknownRegion,
+		"ErrUnknownScopeNode": disruption.ErrUnknownScopeNode, "ErrUnknownScopeLane": disruption.ErrUnknownScopeLane,
+		"ErrDisruptionEnded": disruption.ErrDisruptionEnded, "ErrStaleDisruptionRevision": disruption.ErrStaleDisruptionRevision,
 	}
 	seen := map[string]string{}
 	for name, err := range modelErrs {
@@ -215,8 +222,8 @@ func TestEveryModelErrHasItsOwnKebabSlug(t *testing.T) {
 		}
 		seen[got] = name
 	}
-	if len(modelErrs) != 17 {
-		t.Fatalf("the model has 17 Errs, the test lists %d", len(modelErrs))
+	if len(modelErrs) != 21 {
+		t.Fatalf("the model has 21 Errs, the test lists %d", len(modelErrs))
 	}
 }
 

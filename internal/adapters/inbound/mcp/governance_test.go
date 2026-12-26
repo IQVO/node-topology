@@ -21,16 +21,18 @@ var update = flag.Bool("update", false, "rewrite the MCP tool registry golden fi
 // wantTools is the curated, READ-ONLY tool set (docs/adr/0008): one tool per
 // read GET of apis/openapi.yaml.
 var wantTools = []string{
-	"get_node", "get_region", "list_lanes", "list_nodes", "list_regions", "resolve_service_area",
+	"get_disruption", "get_node", "get_region", "list_disruptions", "list_lanes", "list_nodes", "list_regions",
+	"resolve_service_area",
 }
 
 // maxTools is the tool budget. Raising it is a deliberate, reviewed act (an
 // ADR 0008 amendment): TestToolSurface still pins the exact curated set.
-const maxTools = 6
+// ADR 0024 raised it from 6 to 8 for the two disruption reads.
+const maxTools = 8
 
 // argLessTools are the tools whose REST operation takes no parameter at all
 // (GET /regions): an empty input schema is a bug everywhere else.
-var argLessTools = map[string]bool{"list_regions": true}
+var argLessTools = map[string]bool{"list_regions": true, "list_disruptions": true}
 
 // writeVerbs are the verbs of this service's write use cases (register a
 // node, declare a profile revision, activate/suspend/retire, open/close a

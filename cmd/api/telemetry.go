@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/claudioed/node-topology/internal/adapters/outbound/telemetry"
+	"github.com/claudioed/node-topology/internal/application/errdesc"
 )
 
 // The observability part of the environment (ADR 0010). ENVIRONMENT
@@ -71,7 +72,7 @@ func startTelemetry(logger *slog.Logger, cfg telemetryEnv) (func(), error) {
 		flushCtx, cancel := context.WithTimeout(context.Background(), telemetryFlushTimeout)
 		defer cancel()
 		if err := shutdown(flushCtx); err != nil {
-			logger.Warn("telemetry flush failed on shutdown", "error", err)
+			logger.Warn("telemetry flush failed on shutdown", "error", errdesc.Safe(err))
 		}
 	}, nil
 }

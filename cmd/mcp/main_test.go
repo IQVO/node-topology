@@ -57,8 +57,8 @@ func TestStreamableHTTP_RootAndMCPPathsServeTools(t *testing.T) {
 			if err != nil {
 				t.Fatalf("list tools: %v", err)
 			}
-			if len(tools.Tools) != 6 {
-				t.Fatalf("tools = %d, want 6", len(tools.Tools))
+			if len(tools.Tools) != 8 {
+				t.Fatalf("tools = %d, want 8", len(tools.Tools))
 			}
 			for _, tool := range tools.Tools {
 				if tool.Annotations == nil || !tool.Annotations.ReadOnlyHint {

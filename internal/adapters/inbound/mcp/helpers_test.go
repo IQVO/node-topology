@@ -51,6 +51,7 @@ func newHarness(t *testing.T) *harness {
 	deps := usecases.Deps{
 		Nodes: store.Nodes(), Lanes: store.Lanes(), ServiceAreas: store.ServiceAreas(), Regions: store.Regions(),
 		Outbox: store.Outbox(), UoW: store.UnitOfWork(), Clock: clock, IDs: ids,
+		Disruptions: store.Disruptions(),
 	}
 	return &harness{
 		session: connectSession(t, inboundmcp.Deps{
@@ -60,6 +61,8 @@ func newHarness(t *testing.T) *harness {
 			ResolveServiceArea: usecases.NewResolveServiceArea(deps.ServiceAreas),
 			GetRegion:          usecases.NewGetRegion(deps.Regions),
 			ListRegions:        usecases.NewListRegions(deps.Regions),
+			GetDisruption:      usecases.NewGetDisruption(deps.Disruptions),
+			ListDisruptions:    usecases.NewListDisruptions(deps.Disruptions),
 		}),
 		store: store, deps: deps, clock: clock, ids: ids,
 	}

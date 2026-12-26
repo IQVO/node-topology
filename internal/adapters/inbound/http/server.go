@@ -8,13 +8,12 @@ import (
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
-	"github.com/go-chi/chi/v5/middleware"
-	"github.com/riandyrn/otelchi"
-	otelchimetric "github.com/riandyrn/otelchi/metric"
 
-	"github.com/claudioed/node-topology/internal/adapters/inbound/requestlog"
+	"github.com/claudioed/node-topology/internal/adapters/httpobs"
+	"github.com/claudioed/node-topology/internal/application/errdesc"
 	"github.com/claudioed/node-topology/internal/application/usecases"
 	"github.com/claudioed/node-topology/internal/application/views"
+	"github.com/claudioed/node-topology/internal/domain/disruption"
 	"github.com/claudioed/node-topology/internal/domain/lane"
 	"github.com/claudioed/node-topology/internal/domain/node"
 	"github.com/claudioed/node-topology/internal/domain/region"
@@ -73,6 +72,25 @@ type (
 	}
 )
 
+// DisruptionRoutes are the use cases of the /disruptions routes (ADR 0024).
+type DisruptionRoutes struct {
+	DeclareDisruption interface {
+		Execute(context.Context, usecases.DeclareDisruptionCommand) (views.Disruption, error)
+	}
+	ReviseDisruption interface {
+		Execute(context.Context, usecases.ReviseDisruptionCommand) (views.Disruption, error)
+	}
+	EndDisruption interface {
+		Execute(context.Context, disruption.ID) (views.Disruption, error)
+	}
+	GetDisruption interface {
+		Execute(context.Context, disruption.ID) (views.Disruption, error)
+	}
+	ListDisruptions interface {
+		Execute(context.Context, usecases.ListDisruptionsQuery) ([]views.Disruption, error)
+	}
+}
+
 // Server holds everything the router needs; cmd/api fills every field.
 type Server struct {
 	RegisterNode        registerNode
@@ -92,6 +110,7 @@ type Server struct {
 	DefineRegion        defineRegion
 	GetRegion           getRegion
 	ListRegions         listRegions
+	Disruptions         DisruptionRoutes
 
 	// Idempotency guards every state-changing route; it is mandatory.
 	Idempotency Idempotency
@@ -130,25 +149,8 @@ func NewRouter(s *Server) (http.Handler, error) {
 		serviceName = DefaultServiceName
 	}
 	r := chi.NewRouter()
-	r.Use(middleware.RequestID)
-	// Probe endpoints (/healthz) fire every few seconds per pod; excluding them
-	// from otelchi spans and the otelchimetric RED histogram keeps dashboards and
-	// traces free of health-check noise.
-	r.Use(otelchi.Middleware(serviceName, otelchi.WithChiRoutes(r),
-		otelchi.WithFilter(func(r *http.Request) bool { return r.URL.Path != "/healthz" })))
-	requestDuration := otelchimetric.NewServerRequestDuration(otelchimetric.NewBaseConfig(serviceName))
-	r.Use(func(next http.Handler) http.Handler {
-		instrumented := requestDuration(next)
-		return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-			if req.URL.Path == "/healthz" {
-				next.ServeHTTP(w, req)
-				return
-			}
-			instrumented.ServeHTTP(w, req)
-		})
-	})
-	r.Use(requestlog.RequestLogger(s.Logger))
-	r.Use(recoverer, rejectNUL)
+	httpobs.UseObservability(r, serviceName, s.Logger, recoverer)
+	r.Use(rejectNUL)
 	r.NotFound(func(w http.ResponseWriter, r *http.Request) {
 		writeProblem(w, r, routeNotFound, "no route matches "+r.Method+" "+r.URL.EscapedPath())
 	})
@@ -161,6 +163,7 @@ func NewRouter(s *Server) (http.Handler, error) {
 	s.mountLanes(r)
 	s.mountServiceAreas(r)
 	s.mountRegions(r)
+	s.mountDisruptions(r)
 	return r, nil
 }
 
@@ -178,10 +181,19 @@ func recoverer(next http.Handler) http.Handler {
 				if p == http.ErrAbortHandler { //nolint:errorlint // the sentinel is compared by identity on purpose
 					panic(p)
 				}
-				slog.ErrorContext(r.Context(), "panic in handler", "panic", logReplacer.Replace(fmt.Sprint(p)), "method", sanitizeLog(r.Method), "path", sanitizeLog(r.URL.Path))
+				slog.ErrorContext(r.Context(), "panic in handler", "panic", logReplacer.Replace(panicText(p)), "method", sanitizeLog(r.Method), "path", sanitizeLog(r.URL.Path))
 				writeProblem(w, r, internalProblem, "an unexpected error occurred")
 			}
 		}()
 		next.ServeHTTP(w, r)
 	})
+}
+
+// panicText is the text of a recovered value; an error is described without the
+// values it quotes.
+func panicText(p any) string {
+	if err, ok := p.(error); ok {
+		return errdesc.Safe(err)
+	}
+	return fmt.Sprint(p)
 }

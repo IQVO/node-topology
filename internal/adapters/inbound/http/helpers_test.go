@@ -40,9 +40,15 @@ func memoryServer() (*inboundhttp.Server, *memory.Store) {
 	s := memory.NewStore()
 	d := usecases.Deps{
 		Nodes: s.Nodes(), Lanes: s.Lanes(), ServiceAreas: s.ServiceAreas(), Regions: s.Regions(), Outbox: s.Outbox(),
-		UoW: s.UnitOfWork(), Clock: memory.NewClock(repocontract.Now), IDs: &memory.SequentialIDs{},
+		Disruptions: s.Disruptions(),
+		UoW:         s.UnitOfWork(), Clock: memory.NewClock(repocontract.Now), IDs: &memory.SequentialIDs{},
 	}
 	return &inboundhttp.Server{
+		Disruptions: inboundhttp.DisruptionRoutes{
+			DeclareDisruption: usecases.NewDeclareDisruption(d), ReviseDisruption: usecases.NewReviseDisruption(d),
+			EndDisruption: usecases.NewEndDisruption(d), GetDisruption: usecases.NewGetDisruption(d.Disruptions),
+			ListDisruptions: usecases.NewListDisruptions(d.Disruptions),
+		},
 		RegisterNode: usecases.NewRegisterNode(d), DeclareProfile: usecases.NewDeclareOperationalProfile(d),
 		ActivateNode: usecases.NewActivateNode(d), SuspendNode: usecases.NewSuspendNode(d), RetireNode: usecases.NewRetireNode(d),
 		GetNode: usecases.NewGetNode(d.Nodes), ListNodes: usecases.NewListNodes(d.Nodes),

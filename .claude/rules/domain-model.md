@@ -49,7 +49,7 @@ not domain errors. The domain imports nothing outside `internal/domain`.
 
 ## Domain events
 
-All ten are integration events on `retailnetwork.node-topology.events`
+All fourteen are integration events on `retailnetwork.node-topology.events`
 (`internal/domain/*/events.go`; wire shape in `apis/asyncapi.yaml`):
 
 - `NodeRegistered` — Register. `NodeOperationalProfileDeclared` — DeclareProfile
@@ -57,6 +57,8 @@ All ten are integration events on `retailnetwork.node-topology.events`
 - `LaneOpened`, `LaneClosed`.
 - `ServiceAreaAssigned` — Assign and Reassign.
 - `RegionDefined`.
+- `DisruptionDeclared`, `DisruptionRevised`, `DisruptionEnded` — Declare,
+  Revise, End (ADR 0024); a disruption changes no node or lane.
 
 ## Key use cases (`internal/application/usecases`)
 
@@ -65,7 +67,9 @@ call, save, outbox append) and retry once on `ErrConcurrentUpdate`.
 
 - `RegisterNode`, `DeclareOperationalProfile`, `ActivateNode`, `SuspendNode`,
   `RetireNode` (`nodes.go`); `OpenLane`, `CloseLane` (`lanes.go`);
-  `AssignServiceArea` (`servicearea.go`); `DefineRegion` (`regions.go`).
+  `AssignServiceArea` (`servicearea.go`); `DefineRegion` (`regions.go`);
+  `DeclareDisruption`, `ReviseDisruption`, `EndDisruption`, `GetDisruption`,
+  `ListDisruptions` (`disruptions.go`).
 - Queries (`queries.go`): `GetNode`, `ListNodes`, `ListLanes`,
   `ResolveServiceArea`, `GetRegion`, `ListRegions`. Read DTOs are in
   `internal/application/views`; filters in `internal/application/repository`.

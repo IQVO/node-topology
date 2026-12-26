@@ -8,6 +8,116 @@
       "openWorldHint": false,
       "readOnlyHint": true
     },
+    "description": "Read one declared disruption by its id: kind (WEATHER, STRIKE, CLOSURE or OTHER), the scope (node, lane and region ids), startsAt, endsAt, expectedDelayMinutes, state (DECLARED or ENDED) and revision. A DECLARED disruption whose endsAt has passed no longer has effect. Read-only; an unknown id fails with not-found.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "disruptionId": {
+          "description": "the disruption id, e.g. disruption-5b20",
+          "type": "string"
+        }
+      },
+      "required": [
+        "disruptionId"
+      ],
+      "type": "object"
+    },
+    "name": "get_disruption",
+    "outputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "declaredAt": {
+          "type": "string"
+        },
+        "disruptionId": {
+          "type": "string"
+        },
+        "endedAt": {
+          "type": "string"
+        },
+        "endsAt": {
+          "type": "string"
+        },
+        "expectedDelayMinutes": {
+          "type": "integer"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "note": {
+          "type": "string"
+        },
+        "revision": {
+          "type": "integer"
+        },
+        "scope": {
+          "additionalProperties": false,
+          "properties": {
+            "laneIds": {
+              "items": {
+                "type": "string"
+              },
+              "type": [
+                "null",
+                "array"
+              ]
+            },
+            "nodeIds": {
+              "items": {
+                "type": "string"
+              },
+              "type": [
+                "null",
+                "array"
+              ]
+            },
+            "regionIds": {
+              "items": {
+                "type": "string"
+              },
+              "type": [
+                "null",
+                "array"
+              ]
+            }
+          },
+          "required": [
+            "nodeIds",
+            "laneIds",
+            "regionIds"
+          ],
+          "type": "object"
+        },
+        "startsAt": {
+          "type": "string"
+        },
+        "state": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "disruptionId",
+        "kind",
+        "scope",
+        "startsAt",
+        "endsAt",
+        "expectedDelayMinutes",
+        "state",
+        "revision",
+        "declaredAt"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "_meta": {
+      "com.warehouse/authority": "L1"
+    },
+    "annotations": {
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true
+    },
     "description": "Read one network node with its current operational profile: type (FULFILLMENT_CENTER, INBOUND_CROSS_DOCK, RETURNS_CENTER, SORTATION_CENTER, DELIVERY_STATION or AIR_HUB), subtype, operator, vendor's own code, region, timezone, location, derived capabilities, status (PROPOSED, ACTIVE, SUSPENDED or RETIRED) and the profile revision the node currently holds (operating hours, holidays, handling time, cutoffs, throughput cap, sort dwell). Read-only; an unknown id fails with not-found.",
     "inputSchema": {
       "additionalProperties": false,
@@ -319,6 +429,122 @@
         "regionId",
         "code",
         "name"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "_meta": {
+      "com.warehouse/authority": "L1"
+    },
+    "annotations": {
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true
+    },
+    "description": "List every declared disruption by id ascending, DECLARED and ENDED, with its scope, span and expected delay. A DECLARED disruption whose endsAt has passed no longer has effect. None declared is an empty list. Read-only.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "type": "object"
+    },
+    "name": "list_disruptions",
+    "outputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "disruptions": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "declaredAt": {
+                "type": "string"
+              },
+              "disruptionId": {
+                "type": "string"
+              },
+              "endedAt": {
+                "type": "string"
+              },
+              "endsAt": {
+                "type": "string"
+              },
+              "expectedDelayMinutes": {
+                "type": "integer"
+              },
+              "kind": {
+                "type": "string"
+              },
+              "note": {
+                "type": "string"
+              },
+              "revision": {
+                "type": "integer"
+              },
+              "scope": {
+                "additionalProperties": false,
+                "properties": {
+                  "laneIds": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": [
+                      "null",
+                      "array"
+                    ]
+                  },
+                  "nodeIds": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": [
+                      "null",
+                      "array"
+                    ]
+                  },
+                  "regionIds": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": [
+                      "null",
+                      "array"
+                    ]
+                  }
+                },
+                "required": [
+                  "nodeIds",
+                  "laneIds",
+                  "regionIds"
+                ],
+                "type": "object"
+              },
+              "startsAt": {
+                "type": "string"
+              },
+              "state": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "disruptionId",
+              "kind",
+              "scope",
+              "startsAt",
+              "endsAt",
+              "expectedDelayMinutes",
+              "state",
+              "revision",
+              "declaredAt"
+            ],
+            "type": "object"
+          },
+          "type": [
+            "null",
+            "array"
+          ]
+        }
+      },
+      "required": [
+        "disruptions"
       ],
       "type": "object"
     }

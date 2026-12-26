@@ -267,14 +267,15 @@ func assertRow(t *testing.T, msg outbox.Message, tc goldenCase) {
 }
 
 // TestEncoderCoversEveryPublishedEvent keeps the golden table in step with
-// the catalogue: eleven events, eleven distinct names.
+// the catalogue: fourteen events, fourteen distinct names (the Disruption rows
+// live in disruption_encoder_test.go).
 func TestEncoderCoversEveryPublishedEvent(t *testing.T) {
 	names := map[string]bool{}
-	for _, tc := range goldenCases() {
+	for _, tc := range append(goldenCases(), disruptionCases()...) {
 		names[tc.event.EventName()] = true
 	}
-	if len(names) != 11 {
-		t.Fatalf("golden table covers %d distinct events, want 11: %v", len(names), names)
+	if len(names) != 14 {
+		t.Fatalf("golden table covers %d distinct events, want 14: %v", len(names), names)
 	}
 }
 

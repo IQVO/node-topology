@@ -5,7 +5,8 @@
 //
 // Per docs/adr/0008-mcp-server-adoption.md the surface is READ-ONLY: every
 // tool reads network-topology data (get_node, list_nodes, list_lanes,
-// resolve_service_area, get_region, list_regions); registering a node, the
+// resolve_service_area, get_region, list_regions, get_disruption,
+// list_disruptions); registering a node, the
 // profile revisions and the lifecycle transitions stay on REST and on the
 // outbox, and governance_test.go fails the build on a write-verb tool name.
 // This package depends inward on the application layer and the domain only,
@@ -34,7 +35,8 @@ const instructions = "Node Topology of the retail network (read-only): the autho
 	"SORTATION_CENTER, DELIVERY_STATION or AIR_HUB, by region and by status PROPOSED, ACTIVE, SUSPENDED or RETIRED). List the directed " +
 	"GROUND / AIR connections with list_lanes (optionally from one origin node and/or to one destination node; open and closed lanes " +
 	"both appear, distinguished by status), and see which delivery station serves a postal prefix with resolve_service_area. Regions " +
-	"partition the network: list them with list_regions or read one with get_region. Nothing here changes data: registering nodes, " +
+	"partition the network: list them with list_regions or read one with get_region. See declared weather, strike, closure and other " +
+	"disruptions with list_disruptions or get_disruption. Nothing here changes data: registering nodes, " +
 	"declaring profile revisions, lifecycle transitions, lanes, service areas and regions are REST operations of node-topology."
 
 // NewServer builds the MCP server for this bounded context with every tool
@@ -44,6 +46,7 @@ func NewServer(deps Deps) *mcp.Server {
 		&mcp.Implementation{Name: serverName, Version: serverVersion},
 		&mcp.ServerOptions{Instructions: instructions},
 	)
+	server.AddReceivingMiddleware(traceCalls)
 	deps.registerTools(server)
 	deps.registerResources(server)
 	deps.registerPrompts(server)

@@ -10,6 +10,7 @@ var (
 	_ ports.LaneRepository        = (*LaneRepository)(nil)
 	_ ports.ServiceAreaRepository = (*ServiceAreaRepository)(nil)
 	_ ports.RegionRepository      = (*RegionRepository)(nil)
+	_ ports.DisruptionRepository  = (*DisruptionRepository)(nil)
 	_ ports.EventOutbox           = (*Outbox)(nil)
 	_ ports.UnitOfWork            = (*UnitOfWork)(nil)
 	_ ports.Clock                 = (*Clock)(nil)

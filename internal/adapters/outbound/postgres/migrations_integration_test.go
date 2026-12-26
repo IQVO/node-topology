@@ -20,17 +20,20 @@ import (
 // bookkeeping table excluded. There is deliberately no processed_events (inbox)
 // table: node-topology consumes nothing.
 var allTables = []string{
-	"idempotency_keys", "lanes", "node_profile_revisions", "nodes", "outbox_events", "regions", "service_areas",
+	"disruptions", "idempotency_keys", "lanes", "node_profile_revisions", "nodes", "outbox_events", "regions", "service_areas",
 }
 
 // latestMigration is the highest migration number; every ceiling below
-// follows it (currently 0010, the fast assortment volume).
-const latestMigration = 10
+// follows it (currently 0011, the disruptions).
+const latestMigration = 11
 
 // coreTables are the tables of migration 0001; 0002 adds the other two, 0003
 // and 0009 add columns to node_profile_revisions only, and 0005, 0006 and 0008
 // add columns to lanes and service_areas.
 var coreTables = []string{"lanes", "node_profile_revisions", "nodes", "regions", "service_areas"}
+
+// tablesAtTwo is what 0001 and 0002 create: every table but 0011's.
+var tablesAtTwo = []string{"idempotency_keys", "lanes", "node_profile_revisions", "nodes", "outbox_events", "regions", "service_areas"}
 
 func tables(t *testing.T, pool *pgxpool.Pool) []string {
 	t.Helper()
@@ -162,7 +165,7 @@ func TestMigration0003AddsAndDropsOnlyTheInboundColumn(t *testing.T) {
 		t.Fatalf("step down: %v", err)
 	}
 	wantVersion(t, m, 2)
-	wantTables(t, pool, allTables)
+	wantTables(t, pool, tablesAtTwo)
 	if present, _, _ := inboundColumn(t, pool); present {
 		t.Fatal("the down migration left the inbound column behind")
 	}
@@ -211,10 +214,10 @@ func TestMigration0006AddsAndDropsOnlyTheServiceAreaColumns(t *testing.T) {
 	if mode, options := serviceAreaModeColumns(t, pool); !mode || !options {
 		t.Fatal("the delivery-mode columns of migration 0006 are missing")
 	}
-	if err := m.Steps(-5); err != nil { // down through 0010 and 0009, 0008 and 0007, then 0006 itself
+	if err := m.Steps(-6); err != nil { // down through 0011 to 0007 first, then 0006 itself
 		t.Fatalf("step down: %v", err)
 	}
-	wantVersion(t, m, latestMigration-5)
+	wantVersion(t, m, latestMigration-6)
 	if mode, options := serviceAreaModeColumns(t, pool); mode || options {
 		t.Fatal("the down migration left a delivery-mode column behind")
 	}
@@ -244,10 +247,10 @@ func TestMigration0007AddsAndDropsOnlyTheServingStationColumn(t *testing.T) {
 	if !pickupPointColumn(t, pool) {
 		t.Fatal("the serving-station column of migration 0007 is missing")
 	}
-	if err := m.Steps(-4); err != nil { // down through 0010 and 0009 and 0008 first, then 0007 itself
+	if err := m.Steps(-5); err != nil { // down through 0011 to 0008 first, then 0007 itself
 		t.Fatalf("step down: %v", err)
 	}
-	wantVersion(t, m, latestMigration-4)
+	wantVersion(t, m, latestMigration-5)
 	if pickupPointColumn(t, pool) {
 		t.Fatal("the down migration left the serving-station column behind")
 	}
@@ -278,10 +281,10 @@ func TestMigration0008AddsAndDropsOnlyTheLaneEmissionColumn(t *testing.T) {
 	if !laneEmissionColumn(t, pool) {
 		t.Fatal("the emission column of migration 0008 is missing")
 	}
-	if err := m.Steps(-3); err != nil { // down through 0010 and 0009 first, then 0008 itself
+	if err := m.Steps(-4); err != nil { // down through 0011 to 0009 first, then 0008 itself
 		t.Fatalf("step down: %v", err)
 	}
-	wantVersion(t, m, latestMigration-3)
+	wantVersion(t, m, latestMigration-4)
 	if laneEmissionColumn(t, pool) {
 		t.Fatal("the down migration left the emission column behind")
 	}
@@ -315,10 +318,10 @@ func TestMigration0009AddsAndDropsOnlyTheMonthlyVolumeColumn(t *testing.T) {
 	if present, nullable := monthlyVolumeColumn(t, pool); !present || !nullable {
 		t.Fatal("the nullable monthly volume column of migration 0009 is missing")
 	}
-	if err := m.Steps(-2); err != nil {
+	if err := m.Steps(-3); err != nil { // down through 0011 and 0010 first, then 0009 itself
 		t.Fatalf("step down: %v", err)
 	}
-	wantVersion(t, m, latestMigration-2)
+	wantVersion(t, m, latestMigration-3)
 	if present, _ := monthlyVolumeColumn(t, pool); present {
 		t.Fatal("the down migration left the monthly volume column behind")
 	}
@@ -371,10 +374,10 @@ func TestMigration0010AddsAndDropsOnlyTheFastAssortmentColumn(t *testing.T) {
 	if present, nullable := fastAssortmentColumn(t, pool); !present || !nullable {
 		t.Fatal("the nullable fast assortment column of migration 0010 is missing")
 	}
-	if err := m.Steps(-1); err != nil {
+	if err := m.Steps(-2); err != nil { // down through 0011 first, then 0010 itself
 		t.Fatalf("step down: %v", err)
 	}
-	wantVersion(t, m, latestMigration-1)
+	wantVersion(t, m, latestMigration-2)
 	if present, _ := fastAssortmentColumn(t, pool); present {
 		t.Fatal("the down migration left the fast assortment column behind")
 	}

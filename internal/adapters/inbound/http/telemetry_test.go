@@ -134,8 +134,8 @@ func TestRouterDoesNotLogProbes(t *testing.T) {
 	}
 }
 
-// /healthz must stay out of traces; /readyz (the readiness probe) does not.
-func TestRouterDoesNotTraceTheLivenessProbe(t *testing.T) {
+// Both probes stay out of traces.
+func TestRouterDoesNotTraceTheProbes(t *testing.T) {
 	recorder := recordSpans(t)
 	a := loggedAPI(t, &bytes.Buffer{})
 
@@ -145,7 +145,7 @@ func TestRouterDoesNotTraceTheLivenessProbe(t *testing.T) {
 	}
 
 	a.get("/readyz")
-	if spans := recorder.Ended(); len(spans) == 0 {
-		t.Fatal("/readyz produced no spans: only /healthz is excluded from traces")
+	if spans := recorder.Ended(); len(spans) != 0 {
+		t.Fatalf("/readyz produced %d spans, want none", len(spans))
 	}
 }

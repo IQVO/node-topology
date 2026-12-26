@@ -34,6 +34,9 @@ func Apply[T any](w Window, rows []T, id func(T) string) []T {
 // RegionFilter windows ListRegions.
 type RegionFilter struct{ Window }
 
+// DisruptionFilter windows ListDisruptions.
+type DisruptionFilter struct{ Window }
+
 // NodeFilter narrows ListNodes. A zero field does not filter; the set fields
 // combine with AND.
 type NodeFilter struct {

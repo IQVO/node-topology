@@ -7,6 +7,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/claudioed/node-topology/internal/application/ports"
+	"github.com/claudioed/node-topology/internal/domain/disruption"
 	"github.com/claudioed/node-topology/internal/domain/lane"
 	"github.com/claudioed/node-topology/internal/domain/node"
 	"github.com/claudioed/node-topology/internal/domain/region"
@@ -25,3 +26,8 @@ func (UUID) NewLaneID() lane.ID { return lane.ID("lane-" + uuid.NewString()) }
 
 // NewRegionID implements ports.IDGenerator.
 func (UUID) NewRegionID() region.ID { return region.ID("region-" + uuid.NewString()) }
+
+// NewDisruptionID implements ports.IDGenerator.
+func (UUID) NewDisruptionID() disruption.ID {
+	return disruption.ID("disruption-" + uuid.NewString())
+}

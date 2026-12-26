@@ -46,7 +46,7 @@ func decodeCarrierOptions(b []byte) ([]servicearea.CarrierOption, error) {
 		return nil, fmt.Errorf("carrier_options is NULL")
 	}
 	rows := []carrierOptionRow{}
-	if err := json.Unmarshal(b, &rows); err != nil {
+	if err := unmarshalStored(b, &rows); err != nil {
 		return nil, fmt.Errorf("decode carrier options: %w", err)
 	}
 	options := make([]servicearea.CarrierOption, len(rows))
