@@ -2,7 +2,7 @@
 
 harness-template: v4
 
-Retail network, bounded context Node Topology (Supporting, logistics tier). Owns Node, Lane, ServiceArea and Region and publishes them; consumes no Kafka topic and calls no sibling.
+Retail network, bounded context Node Topology (Supporting, logistics tier). Owns Node, Lane, ServiceArea, Region and Disruption (ADR 0024) and publishes them; consumes no Kafka topic and calls no sibling.
 Design source of truth: IQVO/warehouse-docs `network/model/model.yaml` (context node-topology). This service belongs to the retail network, not the warehouse-systems fleet.
 This project is a domain-driven design study, not associated with any company: never name a real company, brand or product in code, comments, ADRs, specs, tests or fixtures (README `## Disclaimer`).
 
@@ -12,7 +12,7 @@ This project is a domain-driven design study, not associated with any company: n
 Guides: `python3 scripts/harness/repo_lint.py`, `python3 scripts/harness/guide_lint.py` must stay clean. Never gate a commit on a piped command.
 
 ## Layout (hexagonal)
-`internal/domain/{shared,node,lane,servicearea,region}` pure Go; `internal/application/{ports (interfaces only),repository (filters),views,usecases,outbox}`;
+`internal/domain/{shared,node,lane,servicearea,region,disruption}` pure Go; `internal/application/{ports (interfaces only),repository (filters),views,usecases,outbox}`;
 `internal/adapters/inbound/http` (chi); `internal/adapters/outbound/{postgres,kafka,outbox,clock,ids,memory,repocontract}`; `internal/adapters/kafka/cloudevents` (the ONLY envelope builder);
 `internal/testing/{pgtest,kafkatest}` (testcontainers helpers); `cmd/api` (composition root, `run(ctx)`); `features/` (godog, never a .go file at the repo root). Migrations are embedded in `internal/adapters/outbound/postgres/migrations`.
 
@@ -23,12 +23,12 @@ The outbox relay is always on (`OUTBOX_MAX_ATTEMPTS` default 20, 0 = unlimited; 
 Shutdown: /readyz 503, `SHUTDOWN_DRAIN_DELAY` (5s), drain HTTP, stop relay, close pool. cmd/** never imports internal/adapters/outbound/memory or repocontract. No authentication on REST. See docs/docs/overview/runtime.md.
 
 ## REST
-chi router implementing every operation of apis/openapi.yaml (16 routes) plus /healthz, /readyz. Every state-changing route takes `Idempotency-Key` (table `idempotency_keys`, key is global (looked up by key alone), 24h, replays the first response, same key + other request = 409 `idempotency-key-reused`).
+chi router implementing every operation of apis/openapi.yaml (including /disruptions) plus /healthz, /readyz. Every state-changing route takes `Idempotency-Key` (table `idempotency_keys`, key is global (looked up by key alone), 24h, replays the first response, same key + other request = 409 `idempotency-key-reused`).
 NUL: 404 in the path, 400 `malformed-request-query|body` elsewhere. Errors are RFC 9457 problem+json, `type` = slug: not-found, illegal-transition, concurrent-update, validation-failed + one kebab-case slug per model Err (ADR 0006).
 
 ## Events: CloudEvents 1.0 is MANDATORY
-type `com.retailnetwork.logistics.node-topology.<entity>.<Event>` (entity: node, lane, servicearea, region); source `/retailnetwork/node-topology`; dataschema `urn:retailnetwork:node-topology:events:<Event>:v1`;
-all ten events on `retailnetwork.node-topology.events` (nothing analytics-only); subject and Kafka key = aggregate id; header `content-type: application/cloudevents+json; charset=UTF-8`.
+type `com.retailnetwork.logistics.node-topology.<entity>.<Event>` (entity: node, lane, servicearea, region, disruption); source `/retailnetwork/node-topology`; dataschema `urn:retailnetwork:node-topology:events:<Event>:v1`;
+all fourteen events on `retailnetwork.node-topology.events` (nothing analytics-only); subject and Kafka key = aggregate id; header `content-type: application/cloudevents+json; charset=UTF-8`.
 Use internal/adapters/kafka/cloudevents only. Transactional outbox: aggregates + outbox rows in ONE Postgres transaction, id minted once at append, at-least-once delivery. No `warehouse.*` topic, ever.
 A new event: domain struct + apis/asyncapi.yaml + ADR 0004 `type:` line in the SAME commit + encoder payload + golden test (.claude/skills/how-to-add-an-integration-event).
 
